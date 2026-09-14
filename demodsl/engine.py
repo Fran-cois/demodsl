@@ -401,6 +401,7 @@ class DemoEngine:
             step_timestamps: list[float] = []
             step_post_effects: list[list[tuple[str, dict[str, Any]]]] = []
             scroll_positions: list[tuple[float, int]] = []
+            ui_sound_events: list[tuple[float, str]] = []
 
             scenarios_cached = (
                 self._cache.section_unchanged("scenarios", fps["scenarios"])
@@ -451,6 +452,10 @@ class DemoEngine:
                 if restored_all:
                     step_timestamps = self._cache.get_artifact("step_timestamps") or []
                     step_post_effects = self._cache.get_artifact("step_post_effects") or []
+                    ui_sound_events = [
+                        tuple(entry)
+                        for entry in (self._cache.get_artifact("ui_sound_events") or [])
+                    ]
                     logger.info(
                         "Restored %d raw videos from run cache (skipped browser recording)",
                         len(raw_videos),
@@ -469,6 +474,7 @@ class DemoEngine:
                 step_timestamps = recording.step_timestamps
                 step_post_effects = recording.step_post_effects
                 scroll_positions = recording.scroll_positions
+                ui_sound_events = recording.ui_sound_events
                 self._skipped_steps = list(recording.skipped_steps)
 
                 # Store in cache
@@ -484,6 +490,7 @@ class DemoEngine:
                         "raw_videos": cached_vids,
                         "step_timestamps": step_timestamps,
                         "step_post_effects": step_post_effects,
+                        "ui_sound_events": [list(e) for e in ui_sound_events],
                         "segment_keys": {
                             str(e.index): e.key
                             for e in (
@@ -529,6 +536,7 @@ class DemoEngine:
                     ws.root / "narration_combined.mp3",
                     step_timestamps,
                     pauses=pauses,
+                    ui_sound_events=ui_sound_events,
                 )
 
             # ── Pass 2.6: Multi-language tracks (audio + subtitles) ───────
@@ -554,6 +562,7 @@ class DemoEngine:
                     narration_audio=narration_audio,
                     step_timestamps=step_timestamps,
                     pauses=pauses,
+                    ui_sound_events=ui_sound_events,
                 )
                 self._multilang_active = bool(multilang_audio_tracks or multilang_subtitle_tracks)
 
@@ -659,6 +668,7 @@ class DemoEngine:
                                 narration_dest,
                                 step_timestamps,
                                 pauses=pauses,
+                                ui_sound_events=ui_sound_events,
                             )
                             if built:
                                 logger.info(
@@ -984,6 +994,7 @@ class DemoEngine:
         narration_audio: Path | None,
         step_timestamps: list[float],
         pauses: list[dict[str, Any]],
+        ui_sound_events: list[tuple[float, str]] | None = None,
     ) -> tuple[list[tuple[str, Path]], list[tuple[str, Path]]]:
         """Build per-language audio + subtitle tracks for the final mux.
 
@@ -1033,6 +1044,7 @@ class DemoEngine:
                             track_path,
                             step_timestamps,
                             pauses=pauses,
+                            ui_sound_events=ui_sound_events,
                         )
                         if built and built.exists():
                             audio_tracks.append((lang, built))

@@ -244,8 +244,32 @@ class ScenarioOrchestrator:
             step_timestamps=list(self.step_timestamps),
             step_post_effects=[list(s) for s in self.step_post_effects],
             scroll_positions=list(self.scroll_positions),
+            ui_sound_events=self._derive_ui_sound_events(),
             skipped_steps=list(self.skipped_steps),
         )
+
+    def _derive_ui_sound_events(self) -> list[tuple[float, str]]:
+        """Pair up recorded step timestamps with their action, for click/type steps.
+
+        Every executed step appends exactly one entry to ``step_timestamps``
+        (success or degraded), in the same order as ``config.scenarios`` steps
+        are flattened here, including across parallel multi-scenario merges.
+        If a mismatch is ever detected (a step type recorded differently),
+        this degrades to no UI sounds rather than mis-pairing timestamps.
+        """
+        actions = [step.action for scenario in self.config.scenarios for step in scenario.steps]
+        if len(actions) != len(self.step_timestamps):
+            logger.debug(
+                "UI sound events skipped: %d actions vs %d timestamps (mismatch)",
+                len(actions),
+                len(self.step_timestamps),
+            )
+            return []
+        return [
+            (timestamp, action)
+            for timestamp, action in zip(self.step_timestamps, actions)
+            if action in ("click", "type")
+        ]
 
     # ── Scenario scheduling helpers ───────────────────────────────────────
 

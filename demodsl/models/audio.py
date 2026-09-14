@@ -80,3 +80,7 @@ class AudioConfig(_StrictBase):
     background_music: BackgroundMusic | None = None
     voice_processing: VoiceProcessing | None = None
     effects: AudioEffects | None = None
+    ui_sounds: bool = Field(
+        default=True,
+        description="Subtle synthesized mouse-click/keystroke sounds under click/type steps.",
+    )

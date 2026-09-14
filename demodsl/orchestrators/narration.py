@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 from demodsl.models import DemoConfig
 from demodsl.models.voice import VoiceConfig
+from demodsl.orchestrators.ui_sounds import click_sound, keystroke_sound
 from demodsl.pipeline.workspace import Workspace
 from demodsl.providers.base import VoiceProvider, VoiceProviderFactory
 from demodsl.providers.tts_cache import TTSCache
@@ -455,6 +456,7 @@ class NarrationOrchestrator:
         output: Path,
         step_timestamps: list[float],
         pauses: list[dict[str, Any]] | None = None,
+        ui_sound_events: list[tuple[float, str]] | None = None,
     ) -> Path | None:
         """Combine narration clips into a single audio track aligned to step timestamps.
 
@@ -578,6 +580,21 @@ class NarrationOrchestrator:
                 step_idx,
                 offset_ms / 1000,
                 len(clip) / 1000,
+            )
+
+        ui_sounds_enabled = self.config.audio.ui_sounds if self.config.audio is not None else True
+        if ui_sounds_enabled and ui_sound_events:
+            for timestamp, action in ui_sound_events:
+                sfx = click_sound() if action == "click" else keystroke_sound()
+                # Quieter than narration by design: a subtle texture, not a foreground cue.
+                sfx = sfx - 14
+                offset_ms = int(timestamp * 1000)
+                end_ms = offset_ms + len(sfx)
+                if end_ms > len(combined):
+                    combined += AudioSegment.silent(duration=end_ms - len(combined))
+                combined = combined.overlay(sfx, position=offset_ms)
+            logger.debug(
+                "Mixed %d UI sound event(s) into the narration track", len(ui_sound_events)
             )
 
         combined.export(str(output), format="mp3")
