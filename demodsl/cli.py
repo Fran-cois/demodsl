@@ -1922,6 +1922,32 @@ def observe(
 
 
 @app.command()
+def export_ultrademo(
+    video: Path = typer.Argument(..., help="Path to a rendered MP4."),
+    project_dir: Path = typer.Argument(..., help="New UltraDemo project directory."),
+    at: list[float] = typer.Option(..., "--at", help="Frame timestamp in seconds (repeatable)."),
+    product: str = typer.Option(..., "--product", help="Product name for the UltraDemo brief."),
+    title: str | None = typer.Option(None, "--title", help="Optional video title."),
+    ultrademo: Path = typer.Option(
+        "~/ultrademo/scaffold",
+        "--ultrademo",
+        help="Path to the installed UltraDemo checkout or scaffold.",
+    ),
+) -> None:
+    """Send selected frames from a rendered demo to UltraDemo's local intake."""
+    from demodsl.ultrademo import export_ultrademo as build_project
+
+    try:
+        plan = build_project(
+            video, project_dir, timestamps=at, product=product, title=title, ultrademo=ultrademo
+        )
+    except (OSError, ValueError) as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(f"UltraDemo plan written to {plan}")
+
+
+@app.command()
 def qa(
     video: Path | None = typer.Argument(
         None, help="Rendered MP4 to inspect (optional: enables the blank-frame check)."

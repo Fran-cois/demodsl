@@ -20,6 +20,12 @@ _BACKGROUND_PRESETS = (
     "abstract_noise",
     "space",
     "space_dark",
+    "mesh_gradient",
+    "dot_grid",
+    "grid_lines",
+    "bokeh",
+    "brand_glow",
+    "duotone",
 )
 
 

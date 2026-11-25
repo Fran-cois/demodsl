@@ -1,0 +1,885 @@
+# Granit — brand style test reel
+# --------------------------------
+# Compares 8 distinct BRAND STYLES for Granit — not just a background swap:
+# each chapter pairs its brand_styles/ ambient with its OWN layout, type
+# treatment, decorative shapes and motion personality (alignment, easing,
+# pacing), the way a real brand system actually differs from another.
+# Recorded against the real https://getgranit.ai (each ambient preset is a
+# full-bleed opaque layer by design, so the live page sits underneath as
+# the base video track — same pattern as demo_brand_styles_library.yaml).
+#
+# Order (10s each, 80s total):
+#   1. apple_keynote     — centered, huge quiet type, thin rule, slow reveal
+#   2. microsoft_fluent  — diagonal glass cards, left-aligned, 3-step chapters
+#   3. openai_mode       — ultra-minimal, small caps label, drawn-on underline
+#   4. mistral_mode      — editorial left-align, orange tab, index dots
+#   5. stripe            — floating product card, drop shadow, precision badge
+#   6. airbnb            — rounded pill + overlapping circles, bouncy spring
+#   7. coinbase          — ticker/stat card, grid lines, LIVE badge
+#   8. doordash          — bold CTA button, fast punchy entrance
+
+metadata:
+  title: "Granit — Brand Style Test (8 looks)"
+  description: "8 distinct hero layouts (type, layout, motion) — one per brand_styles/ preset"
+  version: "2.0"
+
+scenarios:
+  - name: "granit_brand_styles"
+    url: "https://getgranit.ai"
+    browser: "chrome"
+    viewport: { width: 1920, height: 1080 }
+
+    steps:
+      - action: navigate
+        url: "https://getgranit.ai"
+        wait: 80.0
+
+    timeline:
+      fps: 30
+      layers:
+        # ── 1. Apple Keynote — centered, quiet, thin rule, slow reveal ────
+        - $use: "brand_styles/apple_keynote"
+          $params: { start: 0.0, duration: 10.0, transition_1: 3.0, transition_2: 6.5 }
+
+        - id: rule_1
+          type: shape
+          shape: rectangle
+          width: 160
+          height: 3
+          fill: "#FFFFFF"
+          start: 0.0
+          duration: 10.0
+          transform: { position: [960, 400], opacity: 0.0, scale: 0.05 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 0.5, v: 0.9 }
+                - { t: 9.3, v: 0.9 }
+                - { t: 10.0, v: 0.0 }
+            - property: scale
+              keyframes:
+                - { t: 0.0, v: 0.05, ease: spring }
+                - { t: 1.0, v: 1.0 }
+
+        - id: label_1
+          type: text
+          content: "PLATEFORME IA POUR LA SANTÉ"
+          font_family: "Inter"
+          font_weight: "bold"
+          font_size: 22
+          color: "#6B7280"
+          start: 0.0
+          duration: 10.0
+          transform: { position: [960, 350], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 1.2, v: 1.0 }
+                - { t: 9.0, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        - id: title_1
+          type: text
+          content: "Granit"
+          font_family: "Inter"
+          font_weight: "bold"
+          font_size: 130
+          color: "#FFFFFF"
+          start: 0.0
+          duration: 10.0
+          transform: { position: [960, 480], opacity: 0.0, scale: 0.94 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0, ease: ease-out }
+                - { t: 0.9, v: 1.0 }
+                - { t: 9.2, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+            - property: scale
+              keyframes:
+                - { t: 0.0, v: 0.94, ease: ease-out }
+                - { t: 1.2, v: 1.0 }
+
+        - id: tagline_1
+          type: text
+          content: "Vos équipes soignent. Granit gère le reste."
+          font_family: "Inter"
+          font_size: 34
+          color: "#A7B0C0"
+          start: 0.0
+          duration: 10.0
+          transform: { position: [960, 600], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 1.6, v: 1.0 }
+                - { t: 9.0, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        # ── 2. Microsoft Fluent — diagonal glass cards, left-aligned ──────
+        - $use: "brand_styles/microsoft_fluent"
+          $params: { start: 10.0, duration: 10.0, chapter_1_end: 3.5, chapter_2_end: 7.0 }
+
+        - id: glass_card_a_2
+          type: shape
+          shape: rectangle
+          width: 560
+          height: 320
+          fill: "#FFFFFF1F"
+          stroke: "#FFFFFF33"
+          stroke_width: 2
+          corner_radius: 28
+          start: 10.0
+          duration: 10.0
+          transform: { position: [1180, 560], rotation: -7, opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 0.8, v: 1.0 }
+                - { t: 9.0, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        - id: glass_card_b_2
+          type: shape
+          shape: rectangle
+          width: 560
+          height: 320
+          fill: "#FFFFFF14"
+          stroke: "#FFFFFF22"
+          stroke_width: 2
+          corner_radius: 28
+          start: 10.0
+          duration: 10.0
+          transform: { position: [1230, 540], rotation: 5, opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 1.1, v: 1.0 }
+                - { t: 9.0, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        - id: accent_bar_2
+          type: shape
+          shape: rectangle
+          width: 6
+          height: 100
+          fill: "#5AC8FA"
+          start: 10.0
+          duration: 10.0
+          transform: { position: [430, 470], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 0.5, v: 1.0 }
+                - { t: 9.2, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        - id: title_2
+          type: text
+          content: "Granit"
+          font_family: "Inter"
+          font_weight: "bold"
+          font_size: 110
+          color: "#FFFFFF"
+          align: "left"
+          start: 10.0
+          duration: 10.0
+          transform: { position: [460, 470], anchor: [0.0, 0.5], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0, ease: ease-out }
+                - { t: 0.6, v: 1.0 }
+                - { t: 9.2, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        - id: tagline_2
+          type: text
+          content: "Vos équipes soignent. Granit gère le reste."
+          font_family: "Inter"
+          font_size: 32
+          color: "#DCE3FF"
+          align: "left"
+          start: 10.0
+          duration: 10.0
+          transform: { position: [462, 555], anchor: [0.0, 0.5], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 0.8, v: 1.0 }
+                - { t: 9.2, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        - id: step_1_2
+          type: text
+          content: "01 · Connexion à vos outils"
+          font_family: "Inter"
+          font_weight: "bold"
+          font_size: 24
+          color: "#5AC8FA"
+          align: "left"
+          start: 10.0
+          duration: 10.0
+          transform: { position: [462, 650], anchor: [0.0, 0.5], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 1.4, v: 1.0 }
+                - { t: 2.2, v: 0.35 }
+                - { t: 9.0, v: 0.35 }
+                - { t: 9.6, v: 0.0 }
+
+        - id: step_2_2
+          type: text
+          content: "02 · Les agents travaillent"
+          font_family: "Inter"
+          font_weight: "bold"
+          font_size: 24
+          color: "#D66FE0"
+          align: "left"
+          start: 10.0
+          duration: 10.0
+          transform: { position: [462, 690], anchor: [0.0, 0.5], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 3.7, v: 0.0 }
+                - { t: 4.2, v: 1.0 }
+                - { t: 5.2, v: 0.35 }
+                - { t: 9.0, v: 0.35 }
+                - { t: 9.6, v: 0.0 }
+
+        - id: step_3_2
+          type: text
+          content: "03 · Vous gardez le contrôle"
+          font_family: "Inter"
+          font_weight: "bold"
+          font_size: 24
+          color: "#FFC24B"
+          align: "left"
+          start: 10.0
+          duration: 10.0
+          transform: { position: [462, 730], anchor: [0.0, 0.5], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 7.2, v: 0.0 }
+                - { t: 7.7, v: 1.0 }
+                - { t: 9.2, v: 1.0 }
+                - { t: 9.7, v: 0.0 }
+
+        # ── 3. OpenAI mode — ultra-minimal, drawn-on underline ────────────
+        - $use: "brand_styles/openai_mode"
+          $params: { start: 20.0, duration: 10.0 }
+
+        - id: label_3
+          type: text
+          content: "// GRANIT"
+          font_family: "Inter"
+          font_weight: "bold"
+          font_size: 22
+          color: "#10A37F"
+          align: "left"
+          start: 20.0
+          duration: 10.0
+          transform: { position: [140, 150], anchor: [0.0, 0.5], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 0.5, v: 1.0 }
+                - { t: 9.3, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        - id: title_3
+          type: text
+          content: "Granit"
+          font_family: "Inter"
+          font_weight: "bold"
+          font_size: 120
+          color: "#F5F5F5"
+          start: 20.0
+          duration: 10.0
+          transform: { position: [960, 470], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0, ease: ease-in-out }
+                - { t: 1.8, v: 1.0 }
+                - { t: 9.0, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        - id: underline_3
+          type: polyline
+          points: [[810, 545], [1110, 545]]
+          stroke: "#10A37F"
+          stroke_width: 3
+          start: 20.0
+          duration: 10.0
+          trim_end_kfs:
+            - { t: 0.0, v: 0.0 }
+            - { t: 2.4, v: 1.0, ease: ease-out }
+
+        - id: tagline_3
+          type: text
+          content: "Vos équipes soignent. Granit gère le reste."
+          font_family: "Inter"
+          font_size: 32
+          color: "#8E8E8E"
+          start: 20.0
+          duration: 10.0
+          transform: { position: [960, 610], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 2.8, v: 1.0 }
+                - { t: 9.0, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        # ── 4. Mistral mode — editorial left-align, orange tab, dots ──────
+        - $use: "brand_styles/mistral_mode"
+          $params: { start: 30.0, duration: 10.0, accent_color: "#FA500F" }
+
+        - id: accent_tab_4
+          type: shape
+          shape: rectangle
+          width: 14
+          height: 110
+          fill: "#FA500F"
+          start: 30.0
+          duration: 10.0
+          transform: { position: [330, 470], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 0.4, v: 1.0 }
+                - { t: 9.3, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        - id: title_4
+          type: text
+          content: "Granit"
+          font_family: "Inter"
+          font_weight: "bold"
+          font_size: 120
+          color: "#1A1611"
+          align: "left"
+          start: 30.0
+          duration: 10.0
+          transform: { position: [370, 470], anchor: [0.0, 0.5], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0, ease: ease-out }
+                - { t: 0.7, v: 1.0 }
+                - { t: 9.2, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        - id: byline_4
+          type: text
+          content: "VOS ÉQUIPES SOIGNENT. GRANIT GÈRE LE RESTE."
+          font_family: "Inter"
+          font_weight: "bold"
+          font_size: 26
+          color: "#8A6A4A"
+          align: "left"
+          start: 30.0
+          duration: 10.0
+          transform: { position: [372, 570], anchor: [0.0, 0.5], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 1.1, v: 1.0 }
+                - { t: 9.0, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        - id: chapter4_dot_a
+          type: shape
+          shape: ellipse
+          width: 14
+          height: 14
+          fill: "#FA500F"
+          start: 30.0
+          duration: 10.0
+          transform: { position: [372, 630], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 1.5, v: 1.0 }
+                - { t: 9.0, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        - id: chapter4_dot_b
+          type: shape
+          shape: ellipse
+          width: 14
+          height: 14
+          fill: "#1A1611"
+          start: 30.0
+          duration: 10.0
+          transform: { position: [404, 630], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 1.7, v: 1.0 }
+                - { t: 9.0, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        - id: chapter4_dot_c
+          type: shape
+          shape: ellipse
+          width: 14
+          height: 14
+          fill: "#8A6A4A"
+          start: 30.0
+          duration: 10.0
+          transform: { position: [436, 630], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 1.9, v: 1.0 }
+                - { t: 9.0, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        # ── 5. Stripe — floating product card, drop shadow, badge ─────────
+        - $use: "brand_styles/stripe"
+          $params: { start: 40.0, duration: 10.0 }
+
+        - id: card_5
+          type: shape
+          shape: rectangle
+          width: 760
+          height: 340
+          fill: "#FFFFFFF2"
+          stroke: "#E5E7EBFF"
+          stroke_width: 1.5
+          corner_radius: 28
+          start: 40.0
+          duration: 10.0
+          transform: { position: [960, 540], opacity: 0.0, scale: 0.96 }
+          drop_shadow: { color: "#1E1B4B", opacity: 0.18, blur: 60, offset_y: 26 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 0.7, v: 1.0 }
+                - { t: 9.2, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+            - property: scale
+              keyframes:
+                - { t: 0.0, v: 0.96, ease: ease-out }
+                - { t: 0.9, v: 1.0 }
+
+        - id: badge_5
+          type: shape
+          shape: rectangle
+          width: 300
+          height: 44
+          fill: "#635BFF1A"
+          stroke: "#635BFF66"
+          stroke_width: 1.5
+          corner_radius: 22
+          start: 40.0
+          duration: 10.0
+          transform: { position: [960, 430], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 1.1, v: 1.0 }
+                - { t: 9.0, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        - id: badge_label_5
+          type: text
+          content: "Sécurité HDS · RGPD"
+          font_family: "Inter"
+          font_weight: "bold"
+          font_size: 20
+          color: "#635BFF"
+          start: 40.0
+          duration: 10.0
+          transform: { position: [960, 430], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 1.1, v: 1.0 }
+                - { t: 9.0, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        - id: title_5
+          type: text
+          content: "Granit"
+          font_family: "Inter"
+          font_weight: "bold"
+          font_size: 100
+          color: "#1E1B4B"
+          start: 40.0
+          duration: 10.0
+          transform: { position: [960, 540], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0, ease: ease-out }
+                - { t: 1.0, v: 1.0 }
+                - { t: 9.0, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        - id: tagline_5
+          type: text
+          content: "Vos équipes soignent. Granit gère le reste."
+          font_family: "Inter"
+          font_size: 28
+          color: "#6B6E8A"
+          start: 40.0
+          duration: 10.0
+          transform: { position: [960, 640], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 1.3, v: 1.0 }
+                - { t: 9.0, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        # ── 6. Airbnb — rounded pill + overlapping circles, bouncy ────────
+        - $use: "brand_styles/airbnb"
+          $params: { start: 50.0, duration: 10.0 }
+
+        - id: circle_a_6
+          type: shape
+          shape: ellipse
+          width: 90
+          height: 90
+          fill: "#FF5A5F33"
+          start: 50.0
+          duration: 10.0
+          transform: { position: [1500, 300], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 0.6, v: 1.0 }
+                - { t: 9.2, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        - id: circle_b_6
+          type: shape
+          shape: ellipse
+          width: 60
+          height: 60
+          fill: "#FFB40033"
+          start: 50.0
+          duration: 10.0
+          transform: { position: [1560, 360], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 0.8, v: 1.0 }
+                - { t: 9.2, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        - id: pill_6
+          type: shape
+          shape: rectangle
+          width: 620
+          height: 200
+          fill: "#00000000"
+          stroke: "#FF5A5F"
+          stroke_width: 3
+          corner_radius: 100
+          start: 50.0
+          duration: 10.0
+          transform: { position: [960, 500], opacity: 0.0, scale: 0.8 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 0.5, v: 1.0 }
+                - { t: 9.2, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+            - property: scale
+              keyframes:
+                - { t: 0.0, v: 0.8, ease: spring }
+                - { t: 0.9, v: 1.0 }
+
+        - id: title_6
+          type: text
+          content: "Granit"
+          font_family: "Inter"
+          font_weight: "bold"
+          font_size: 110
+          color: "#3A2A28"
+          start: 50.0
+          duration: 10.0
+          transform: { position: [960, 470], opacity: 0.0, scale: 0.8 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0, ease: ease-out }
+                - { t: 0.6, v: 1.0 }
+                - { t: 9.2, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+            - property: scale
+              keyframes:
+                - { t: 0.0, v: 0.8, ease: spring }
+                - { t: 0.8, v: 1.0 }
+
+        - id: tagline_6
+          type: text
+          content: "Vos équipes soignent. Granit gère le reste."
+          font_family: "Inter"
+          font_size: 34
+          color: "#FF5A5F"
+          start: 50.0
+          duration: 10.0
+          transform: { position: [960, 590], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 1.0, v: 1.0 }
+                - { t: 9.2, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        # ── 7. Coinbase — ticker/stat card, grid lines, LIVE badge ────────
+        - $use: "brand_styles/coinbase"
+          $params: { start: 60.0, duration: 10.0 }
+
+        - id: grid_line_a_7
+          type: shape
+          shape: rectangle
+          width: 1920
+          height: 1
+          fill: "#FFFFFF14"
+          start: 60.0
+          duration: 10.0
+          transform: { position: [960, 260], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 0.5, v: 1.0 }
+                - { t: 9.3, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        - id: grid_line_b_7
+          type: shape
+          shape: rectangle
+          width: 1920
+          height: 1
+          fill: "#FFFFFF14"
+          start: 60.0
+          duration: 10.0
+          transform: { position: [960, 800], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 0.5, v: 1.0 }
+                - { t: 9.3, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        - id: live_badge_7
+          type: shape
+          shape: rectangle
+          width: 130
+          height: 38
+          fill: "#0052FF33"
+          stroke: "#4C8DFF"
+          stroke_width: 1.5
+          corner_radius: 19
+          start: 60.0
+          duration: 10.0
+          transform: { position: [960, 330], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 0.6, v: 1.0 }
+                - { t: 9.0, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        - id: live_label_7
+          type: text
+          content: "● LIVE"
+          font_family: "Inter"
+          font_weight: "bold"
+          font_size: 18
+          color: "#4C8DFF"
+          start: 60.0
+          duration: 10.0
+          transform: { position: [960, 330], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 0.6, v: 1.0 }
+                - { t: 9.0, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        - id: title_7
+          type: text
+          content: "Granit"
+          font_family: "Inter"
+          font_weight: "bold"
+          font_size: 110
+          color: "#FFFFFF"
+          start: 60.0
+          duration: 10.0
+          transform: { position: [960, 470], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0, ease: ease-out }
+                - { t: 1.0, v: 1.0 }
+                - { t: 9.2, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        - id: stat_bar_7
+          type: shape
+          shape: rectangle
+          width: 6
+          height: 60
+          fill: "#4C8DFF"
+          start: 60.0
+          duration: 10.0
+          transform: { position: [700, 610], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 1.6, v: 1.0 }
+                - { t: 9.0, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        - id: stat_text_7
+          type: text
+          content: "-90% de rejets CPAM"
+          font_family: "Inter"
+          font_weight: "bold"
+          font_size: 32
+          color: "#DCE3FF"
+          align: "left"
+          start: 60.0
+          duration: 10.0
+          transform: { position: [730, 610], anchor: [0.0, 0.5], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 1.8, v: 1.0 }
+                - { t: 9.0, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+        # ── 8. DoorDash — bold CTA button, fast punchy entrance ───────────
+        - $use: "brand_styles/doordash"
+          $params: { start: 70.0, duration: 10.0 }
+
+        - id: title_8
+          type: text
+          content: "Granit"
+          font_family: "Inter"
+          font_weight: "bold"
+          font_size: 120
+          color: "#1A1A1A"
+          start: 70.0
+          duration: 10.0
+          transform: { position: [960, 430], opacity: 0.0, scale: 0.85 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 0.25, v: 1.0 }
+                - { t: 9.2, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+            - property: scale
+              keyframes:
+                - { t: 0.0, v: 0.85, ease: ease-out }
+                - { t: 0.35, v: 1.0 }
+
+        - id: cta_button_8
+          type: shape
+          shape: rectangle
+          width: 420
+          height: 90
+          fill: "#EB1700"
+          corner_radius: 45
+          start: 70.0
+          duration: 10.0
+          transform: { position: [960, 590], opacity: 0.0, scale: 0.8 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 0.55, v: 1.0 }
+                - { t: 9.2, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+            - property: scale
+              keyframes:
+                - { t: 0.0, v: 0.8, ease: spring }
+                - { t: 0.65, v: 1.0 }
+
+        - id: cta_label_8
+          type: text
+          content: "Essayer Granit ->"
+          font_family: "Inter"
+          font_weight: "bold"
+          font_size: 32
+          color: "#FFFFFF"
+          start: 70.0
+          duration: 10.0
+          transform: { position: [960, 590], opacity: 0.0, scale: 0.8 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 0.55, v: 1.0 }
+                - { t: 9.2, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+            - property: scale
+              keyframes:
+                - { t: 0.0, v: 0.8, ease: spring }
+                - { t: 0.65, v: 1.0 }
+
+        - id: energy_mark_8
+          type: text
+          content: "80% de tâches admin en moins"
+          font_family: "Inter"
+          font_weight: "bold"
+          font_size: 24
+          color: "#EB1700"
+          start: 70.0
+          duration: 10.0
+          transform: { position: [960, 690], opacity: 0.0 }
+          animators:
+            - property: opacity
+              keyframes:
+                - { t: 0.0, v: 0.0 }
+                - { t: 1.0, v: 1.0 }
+                - { t: 9.0, v: 1.0 }
+                - { t: 10.0, v: 0.0 }
+
+pipeline:
+  - composite_timeline: {}
+
+output:
+  filename: "demo_granit_brand_styles_test.mp4"

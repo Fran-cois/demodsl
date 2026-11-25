@@ -223,8 +223,13 @@ expansion — a beat fills the blanks, it never overrides you.
 
 ### Authoring loop for agents
 
+In Codex, open this repository and invoke `$demodsl` with a product URL or
+existing demo. The [DemoDSL skill](.agents/skills/demodsl/SKILL.md) takes a
+product brief through an evidence-based storyboard, runnable YAML, rendering,
+and review of the actual video.
+
 ```bash
-demodsl capabilities --json > capabilities.json   # the grammar, from the models
+demodsl capabilities > capabilities.json          # the grammar, from the models
 demodsl validate demo.yaml --json                 # codes + paths + fixes
 demodsl probe demo.yaml --json                    # do the locators exist?
 demodsl estimate demo.yaml --fix                  # does the pacing fit the voice?

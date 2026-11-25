@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -72,6 +74,58 @@ class AppiumMobileProvider(MobileProvider):
         self._video_dir: Path | None = None
         self._recording: bool = False
         self._config: MobileConfig | None = None
+        self._rec_started_at: float | None = None
+
+    @staticmethod
+    def _probe_duration(path: Path) -> float | None:
+        """Container duration in seconds, or None if ffprobe fails."""
+        try:
+            out = subprocess.run(
+                ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                 "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
+                check=True, capture_output=True, text=True,
+            )
+            return float(out.stdout.strip())
+        except Exception:
+            return None
+
+    def _retime_recording(self, video_path: Path) -> Path:
+        """Stretch a time-compressed iOS-simulator recording back to wall time.
+
+        The iOS simulator encoder tags frames at 25 fps while only delivering
+        roughly half of them in real time, so the video plays about 2x too
+        fast and every step boundary computed from wall clock falls past the
+        end of the clip.  Compare the container duration with the measured
+        wall time and, when they diverge by more than 15%, re-encode with a
+        matching setpts factor so one video second is one real second again.
+        """
+        if self._rec_started_at is None:
+            return video_path
+        wall = time.monotonic() - self._rec_started_at
+        self._rec_started_at = None
+        video_dur = self._probe_duration(video_path)
+        if not video_dur or video_dur <= 0 or wall <= 0:
+            return video_path
+        factor = wall / video_dur
+        if abs(factor - 1.0) <= 0.15:
+            return video_path
+        fixed = video_path.with_name("mobile_recording_retimed.mp4")
+        logger.warning(
+            "Mobile recording is time-compressed (video %.1fs vs wall %.1fs, "
+            "factor %.2f) — re-timing to real time.", video_dur, wall, factor,
+        )
+        try:
+            subprocess.run(
+                ["ffmpeg", "-y", "-i", str(video_path),
+                 "-vf", f"setpts={factor:.6f}*PTS,fps=30",
+                 "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+                 "-pix_fmt", "yuv420p", str(fixed)],
+                check=True, capture_output=True, text=True,
+            )
+            fixed.replace(video_path)
+        except Exception as exc:
+            logger.warning("Re-timing failed, keeping raw recording: %s", exc)
+        return video_path
 
     @staticmethod
     def _load_appium() -> tuple[Any, Any, Any]:
@@ -155,6 +209,7 @@ class AppiumMobileProvider(MobileProvider):
         # Start screen recording
         self._driver.start_recording_screen()
         self._recording = True
+        self._rec_started_at = time.monotonic()
         logger.info(
             "Mobile session started: %s on %s",
             config.platform,
@@ -337,6 +392,7 @@ class AppiumMobileProvider(MobileProvider):
                     if raw and self._video_dir:
                         video_path = self._video_dir / "mobile_recording.mp4"
                         video_path.write_bytes(base64.b64decode(raw))
+                        video_path = self._retime_recording(video_path)
                         logger.info("Mobile recording saved: %s", video_path)
             finally:
                 self._driver.quit()

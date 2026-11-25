@@ -1107,7 +1107,7 @@ class Step(_StrictBase):
 
 class CursorConfig(_StrictBase):
     visible: bool = True
-    style: Literal["dot", "pointer"] = "dot"
+    style: Literal["dot", "pointer", "xp", "magic"] = "dot"
     color: str = "#ef4444"
     size: int = Field(default=20, gt=0, le=500)
     click_effect: Literal["ripple", "pulse", "none"] = "ripple"

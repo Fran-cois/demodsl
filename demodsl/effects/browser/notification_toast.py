@@ -6,7 +6,17 @@ from typing import Any
 
 from demodsl.effects.js_builder import iife, inject_style
 from demodsl.effects.registry import BrowserEffect
-from demodsl.effects.sanitize import sanitize_number
+from demodsl.effects.sanitize import (
+    sanitize_css_color,
+    sanitize_html_text,
+    sanitize_js_string,
+    sanitize_number,
+)
+
+
+def _safe_text(value: Any, limit: int) -> str:
+    """Escape caller text for an HTML fragment nested in a JS string literal."""
+    return sanitize_js_string(sanitize_html_text(str(value)))[:limit]
 
 
 class NotificationToastEffect(BrowserEffect):
@@ -34,13 +44,15 @@ class NotificationToastEffect(BrowserEffect):
         pos_css = pos_map[position]
         slide_from = "translateX(120%)" if "right" in position else "translateX(-120%)"
 
+        custom = self._custom_notifications(params.get("notifications"), params.get("color"))
+
         if style == "macos":
             css = self._macos_css(slide_from)
-            notifications_js = self._macos_notifications()
+            notifications_js = custom or self._macos_notifications()
             toast_builder = self._macos_toast_builder()
         else:
             css = self._windows_css(slide_from)
-            notifications_js = self._windows_notifications()
+            notifications_js = custom or self._windows_notifications()
             toast_builder = self._windows_toast_builder()
 
         js = (
@@ -70,6 +82,47 @@ class NotificationToastEffect(BrowserEffect):
             f"}}, {lifetime});\n"
         )
         evaluate_js(iife(js))
+
+    # ── Caller-supplied notifications ─────────────────────────────
+
+    @staticmethod
+    def _custom_notifications(items: Any, default_color: Any, *, max_items: int = 6) -> str | None:
+        """Build the ``notifs`` JS array from caller-supplied dicts.
+
+        Each item accepts ``app``/``title``/``body``/``delay``/``color``. Icons
+        are generated (initial on a coloured tile) rather than accepted as raw
+        markup, so no caller HTML ever reaches ``innerHTML``.
+        """
+        if not isinstance(items, list) or not items:
+            return None
+        fallback = sanitize_css_color(default_color) if default_color else "#0A84FF"
+        rows: list[str] = []
+        for i, raw in enumerate(items[:max_items]):
+            if not isinstance(raw, dict):
+                continue
+            app = _safe_text(raw.get("app", "Notification"), 40)
+            title = _safe_text(raw.get("title", ""), 80)
+            body = _safe_text(raw.get("body", ""), 160)
+            color = sanitize_css_color(raw.get("color")) if raw.get("color") else fallback
+            delay = int(
+                sanitize_number(
+                    raw.get("delay", 300 + i * 1100), default=300.0, min_val=0.0, max_val=60000.0
+                )
+            )
+            initial = _safe_text(str(raw.get("app", "N")).strip()[:1].upper(), 8)
+            icon = (
+                '<svg width="14" height="14" viewBox="0 0 24 24">'
+                f'<rect width="24" height="24" rx="5" fill="{color}"/>'
+                '<text x="12" y="17" text-anchor="middle" fill="white" '
+                f'font-size="13" font-weight="bold">{initial}</text>'
+                "</svg>"
+            )
+            rows.append(
+                f"  {{app:'{app}', icon:'{icon}', title:'{title}', body:'{body}', delay:{delay}}},"
+            )
+        if not rows:
+            return None
+        return "const notifs = [\n" + "\n".join(rows) + "\n];\n"
 
     # ── macOS Notification Center ─────────────────────────────────
 

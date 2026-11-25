@@ -24,15 +24,20 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 from demodsl.effects.expression import EvalEnv, ExpressionError, compile_expression
 from demodsl.models.timeline import (
+    AdjustmentLayer,
     Camera3D,
     Counter,
     DataBinding,
     DropShadow,
     FractalNoiseLayer,
+    Gradient,
     ImageLayer,
     Keyframe,
     Layer,
+    LayerFX,
+    LayerStyle,
     MotionBlur,
+    MotionPath,
     NullLayer,
     ParticleEmitter,
     PolylineLayer,
@@ -40,6 +45,7 @@ from demodsl.models.timeline import (
     PrecompLayer,
     PropertyTrack,
     ReactLayer,
+    Repeater,
     ShapeLayer,
     SpotlightLayer,
     TextAnimator,
@@ -56,6 +62,8 @@ logger = logging.getLogger(__name__)
 
 # ── Easing curves & keyframe sampling (extracted to .timeline.easing) ────────
 
+from demodsl.effects.timeline import layer_fx as _fx  # noqa: E402
+from demodsl.effects.timeline import vector as _vec  # noqa: E402
 from demodsl.effects.timeline.easing import (  # noqa: E402
     _apply_time_remap,
     _ease,
@@ -64,6 +72,64 @@ from demodsl.effects.timeline.easing import (  # noqa: E402
     _sample_kfs,
     sample_track,
 )
+
+
+def _local_time(layer: Layer, t: float) -> float:
+    """Layer-local clock at absolute time ``t`` — time-remapped and, when
+    ``fx.posterize_time`` is set, quantised to that frame rate (stop-motion)."""
+    lt = t - layer.start
+    if layer.time_remap is not None:
+        lt = _apply_time_remap(layer.time_remap, lt)
+    fx = getattr(layer, "fx", None)
+    if fx is not None and fx.posterize_time > 0.0:
+        lt = math.floor(lt * fx.posterize_time) / fx.posterize_time
+    return lt
+
+
+def _motion_path_points(mp: MotionPath) -> list[list[float]]:
+    """Flatten a MotionPath into a polyline (cached on the model instance)."""
+    cached = _MOTION_PATH_CACHE.get(id(mp))
+    if cached is not None:
+        return cached
+    if mp.points:
+        pts = [[float(p[0]), float(p[1])] for p in mp.points]
+    else:
+        subpaths = _vec.parse_svg_path(mp.path or "")
+        pts = [[float(x), float(y)] for sp, _ in subpaths for x, y in sp]
+    if len(pts) < 2:
+        raise ValueError("MotionPath resolved to fewer than 2 points.")
+    _MOTION_PATH_CACHE[id(mp)] = pts
+    return pts
+
+
+_MOTION_PATH_CACHE: dict[int, list[list[float]]] = {}
+
+
+def _flip_state(layer: Layer, layer_time: float) -> tuple[float, bool]:
+    """Return ``(display_angle, shows_back)`` for a card-flip layer.
+
+    Past 90° the raw rotation would render a MIRRORED front face, so we fold
+    the angle back into [-90, 90] and swap in the back-face artwork instead.
+    """
+    f = getattr(layer, "flip", None)
+    if f is None:
+        return 0.0, False
+    elapsed = layer_time - f.at
+    if elapsed < 0.0:
+        return 0.0, False
+    if f.repeat_every is not None:
+        cycles = int(elapsed // f.repeat_every)
+        elapsed = elapsed % f.repeat_every
+        # Odd cycles rest on the back face.
+        resting_back = cycles % 2 == 1
+    else:
+        resting_back = False
+    u = min(1.0, elapsed / f.duration)
+    angle = 180.0 * _ease(u, f.ease)
+    if resting_back:
+        angle = (angle + 180.0) % 360.0
+    shows_back = 90.0 < angle < 270.0
+    return (angle - 180.0 if shows_back else angle), shows_back
 
 
 def resolve_transform(
@@ -98,6 +164,25 @@ def resolve_transform(
                 logger.warning("expression on '%s.%s' failed: %s", layer.id, prop, exc)
                 continue
             _apply_property(base, prop, v)
+    # Motion path: position (and, when auto-oriented, rotation) follow a curve.
+    mp = getattr(layer, "motion_path", None)
+    if mp is not None:
+        elapsed = layer_time - mp.start
+        if elapsed >= 0.0:
+            raw = elapsed / mp.duration
+            u = (raw % 1.0) if mp.loop else max(0.0, min(1.0, raw))
+            eased = u if mp.loop else _ease(u, mp.ease)
+            x, y, angle = _vec.point_at(_motion_path_points(mp), eased)
+            base.position = [x, y]
+            if mp.auto_orient:
+                base.rotation = angle + mp.rotation_offset
+    # Card flip preset: a 180° turn folded into a non-mirrored [-90, 90] range.
+    if getattr(layer, "flip", None) is not None:
+        angle, _ = _flip_state(layer, layer_time)
+        if layer.flip.axis == "y":
+            base.rotation_y += angle
+        else:
+            base.rotation_x += angle
     # Compose parent transform: parent's translation/scale/rotation are applied
     # AROUND this layer. Position composition is anchored on the canvas centre
     # (so a layer parented to a null at the centre keeps its absolute position).
@@ -295,17 +380,8 @@ _DEFAULT_3D_PERSPECTIVE = 1200.0
 def _find_perspective_coeffs(
     dest: list[tuple[float, float]], src: list[tuple[float, float]]
 ) -> list[float]:
-    """Solve the 8 coefficients of ``Image.transform(..., Image.PERSPECTIVE)``
-    that map each ``dest`` point to the corresponding ``src`` point (PIL's
-    perspective transform is expressed as the dest -> src inverse mapping).
-    """
-    matrix = []
-    for (x, y), (sx, sy) in zip(dest, src):
-        matrix.append([x, y, 1, 0, 0, 0, -sx * x, -sx * y])
-        matrix.append([0, 0, 0, x, y, 1, -sy * x, -sy * y])
-    a = np.array(matrix, dtype=np.float64)
-    b = np.array([c for p in src for c in p], dtype=np.float64)
-    return np.linalg.solve(a, b).tolist()
+    """Backwards-compatible alias — the solver now lives in ``timeline.vector``."""
+    return _vec.find_perspective_coeffs(dest, src)
 
 
 def _apply_3d_tilt(
@@ -398,7 +474,7 @@ def _render_animated_text_sprite(layer: TextLayer, layer_time: float) -> Image.I
     canvas_h = int(layer.font_size * 3 + pad_y * 2)
     out = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
 
-    baseline_y = pad_y + layer.font_size  # baseline of unscaled glyphs
+    origin_y = float(pad_y)  # shared text-draw origin (PIL "la" anchor)
     cursor_x = float(pad_x)
     stroke_rgba = _hex_to_rgba(layer.stroke_color) if layer.stroke_color else None
     fill_rgba = _hex_to_rgba(layer.color)
@@ -438,11 +514,12 @@ def _render_animated_text_sprite(layer: TextLayer, layer_time: float) -> Image.I
             a = ci.split()[-1].point(lambda v: int(v * op))
             ci.putalpha(a)
 
-        # Anchor the (possibly resized/rotated) tile at the glyph's centre,
-        # which is itself at (cursor_x + ch_w/2, baseline_y - ch_h/2) in the
-        # unanimated layout. Apply offset_x/y AFTER, in screen-space.
-        anchor_cx = cursor_x + ch_w / 2.0 + ox
-        anchor_cy = baseline_y - ch_h / 2.0 + oy
+        # Anchor the (possibly resized/rotated) tile at the glyph's ink centre
+        # in the un-animated layout. Using the glyph's own bearings (bb[0]/bb[1])
+        # keeps every char on the shared baseline — centring on each char's own
+        # height instead would lift descenders (q, p, g) off the baseline.
+        anchor_cx = cursor_x + bb[0] + ch_w / 2.0 + ox
+        anchor_cy = origin_y + bb[1] + ch_h / 2.0 + oy
         px = int(anchor_cx - ci.width / 2.0)
         py = int(anchor_cy - ci.height / 2.0)
         out.alpha_composite(ci, (px, py))
@@ -451,24 +528,152 @@ def _render_animated_text_sprite(layer: TextLayer, layer_time: float) -> Image.I
     return out
 
 
-def _render_shape_sprite(layer: ShapeLayer) -> Image.Image:
-    pad = int(layer.stroke_width) + 2
-    w, h = int(layer.width) + pad * 2, int(layer.height) + pad * 2
-    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
+def _shape_is_dynamic(layer: ShapeLayer) -> bool:
+    """True when the shape's geometry or fill changes over time."""
+    if layer.corner_radius_kfs or layer.inner_radius_kfs or layer.expand_kfs:
+        return True
+    g = layer.gradient
+    if g is not None and (g.angle_kfs or g.offset_kfs or any(s.at_kfs for s in g.stops)):
+        return True
+    return False
+
+
+def _build_gradient(
+    size: tuple[int, int],
+    grad: Gradient,
+    layer_time: float,
+) -> Image.Image:
+    """Rasterise a linear/radial gradient over ``size`` as an opaque RGB image."""
+    w, h = size
+    angle = _sample_kfs(grad.angle_kfs, layer_time, grad.angle)
+    offset = _sample_kfs(grad.offset_kfs, layer_time, grad.offset)
+    if grad.type == "linear":
+        a = math.radians(angle)
+        ux, uy = math.cos(a), math.sin(a)
+        xs = np.arange(w, dtype=np.float32)[None, :] - w / 2.0
+        ys = np.arange(h, dtype=np.float32)[:, None] - h / 2.0
+        proj = xs * ux + ys * uy
+        span = (abs(ux) * w + abs(uy) * h) or 1.0
+        u = proj / span + 0.5
+    else:
+        cx, cy = grad.center[0] * w, grad.center[1] * h
+        xs = np.arange(w, dtype=np.float32)[None, :] - cx
+        ys = np.arange(h, dtype=np.float32)[:, None] - cy
+        reach = (
+            max(
+                math.hypot(cx, cy),
+                math.hypot(w - cx, cy),
+                math.hypot(cx, h - cy),
+                math.hypot(w - cx, h - cy),
+            )
+            or 1.0
+        )
+        u = np.hypot(xs, ys) / reach
+    u = np.clip(u + offset, 0.0, 1.0)
+    stops = sorted(
+        (
+            (max(0.0, min(1.0, _sample_kfs(s.at_kfs, layer_time, s.at))), _hex_to_rgba(s.color))
+            for s in grad.stops
+        ),
+        key=lambda s: s[0],
+    )
+    positions = np.array([s[0] for s in stops], dtype=np.float32)
+    channels = [
+        np.interp(u, positions, np.array([s[1][c] for s in stops], dtype=np.float32))
+        for c in range(3)
+    ]
+    rgb = np.stack(channels, axis=-1)
+    return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), "RGB")
+
+
+def _shape_silhouette(
+    layer: ShapeLayer,
+    size: tuple[int, int],
+    pad: int,
+    corner: float,
+    inner: float,
+) -> Image.Image:
+    """8-bit silhouette of the shape, drawn inside the padded sprite box."""
+    mask = Image.new("L", size, 0)
+    d = ImageDraw.Draw(mask)
+    w, h = float(layer.width), float(layer.height)
+    box = (pad, pad, pad + int(w), pad + int(h))
+    if layer.shape == "rectangle":
+        if corner > 0:
+            d.rounded_rectangle(box, radius=int(corner), fill=255)
+        else:
+            d.rectangle(box, fill=255)
+    elif layer.shape == "ellipse":
+        d.ellipse(box, fill=255)
+    elif layer.shape == "polygon":
+        d.polygon(
+            _vec.polygon_points(pad + w / 2, pad + h / 2, w / 2, h / 2, layer.sides),
+            fill=255,
+        )
+    elif layer.shape == "star":
+        d.polygon(
+            _vec.star_points(pad + w / 2, pad + h / 2, w / 2, h / 2, layer.sides, inner),
+            fill=255,
+        )
+    else:  # path
+        subpaths = _vec.fit_points(_vec.parse_svg_path(layer.path or ""), w, h)
+        for pts, _closed in subpaths:
+            if len(pts) >= 3:
+                d.polygon([(x + pad, y + pad) for x, y in pts], fill=255)
+    return mask
+
+
+def _morph(mask: Image.Image, amount: float) -> Image.Image:
+    """Dilate (amount > 0) or erode (amount < 0) an 8-bit silhouette."""
+    k = min(25, max(1, int(round(abs(amount))) * 2 + 1))
+    if k < 3:
+        return mask
+    return mask.filter(ImageFilter.MaxFilter(k) if amount > 0 else ImageFilter.MinFilter(k))
+
+
+def _render_shape_sprite(layer: ShapeLayer, layer_time: float = 0.0) -> Image.Image:
+    corner = _sample_kfs(layer.corner_radius_kfs, layer_time, layer.corner_radius)
+    inner = _sample_kfs(layer.inner_radius_kfs, layer_time, layer.inner_radius)
+    expand = _sample_kfs(layer.expand_kfs, layer_time, layer.expand)
+    sw = int(layer.stroke_width)
+    pad = sw + int(math.ceil(abs(expand))) + 2
+    size = (int(layer.width) + pad * 2, int(layer.height) + pad * 2)
     fill = _hex_to_rgba(layer.fill) if layer.fill else None
     stroke = _hex_to_rgba(layer.stroke) if layer.stroke else None
-    sw = int(layer.stroke_width)
-    box = (pad, pad, pad + int(layer.width), pad + int(layer.height))
-    if layer.shape == "rectangle":
-        if layer.corner_radius > 0:
-            d.rounded_rectangle(
-                box, radius=int(layer.corner_radius), fill=fill, outline=stroke, width=sw
-            )
+
+    simple = (
+        layer.shape in ("rectangle", "ellipse") and layer.gradient is None and abs(expand) < 0.5
+    )
+    if simple:
+        # Preserve the original (crisper) Pillow drawing path for plain boxes.
+        img = Image.new("RGBA", size, (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        box = (pad, pad, pad + int(layer.width), pad + int(layer.height))
+        if layer.shape == "rectangle":
+            if corner > 0:
+                d.rounded_rectangle(box, radius=int(corner), fill=fill, outline=stroke, width=sw)
+            else:
+                d.rectangle(box, fill=fill, outline=stroke, width=sw)
         else:
-            d.rectangle(box, fill=fill, outline=stroke, width=sw)
-    elif layer.shape == "ellipse":
-        d.ellipse(box, fill=fill, outline=stroke, width=sw)
+            d.ellipse(box, fill=fill, outline=stroke, width=sw)
+        return img
+
+    mask = _morph(_shape_silhouette(layer, size, pad, corner, inner), expand)
+    img = Image.new("RGBA", size, (0, 0, 0, 0))
+    if layer.gradient is not None:
+        body = _build_gradient(size, layer.gradient, layer_time).convert("RGBA")
+        body.putalpha(mask)
+        img = body
+    elif fill is not None:
+        body = Image.new("RGBA", size, (fill[0], fill[1], fill[2], 0))
+        body.putalpha(ImageChops.multiply(mask, Image.new("L", size, fill[3])))
+        img = body
+    if stroke is not None and sw > 0:
+        # Stroke = silhouette minus its erosion, so it works on any geometry.
+        ring = ImageChops.subtract(mask, _morph(mask, -sw))
+        stroke_img = Image.new("RGBA", size, (stroke[0], stroke[1], stroke[2], 0))
+        stroke_img.putalpha(ImageChops.multiply(ring, Image.new("L", size, stroke[3])))
+        img = Image.alpha_composite(img, stroke_img)
     return img
 
 
@@ -695,6 +900,7 @@ def _reset_per_render_caches() -> None:
     """Clear per-render caches. Called at the start of ``composite_timeline``."""
     _POLYLINE_LENGTH_CACHE.clear()
     _POLYLINE_BUFFER_CACHE.clear()
+    _MOTION_PATH_CACHE.clear()
 
 
 def _draw_trimmed_polyline(
@@ -706,12 +912,18 @@ def _draw_trimmed_polyline(
     t0: float,
     t1: float,
     line_cap: str,
+    lengths: tuple[list[float], float] | None = None,
 ) -> None:
     """Paint segments of the polyline corresponding to arc-length [t0, t1]
-    (both in 0..1). Round caps are emulated with circles at endpoints."""
+    (both in 0..1). Round caps are emulated with circles at endpoints.
+
+    ``lengths`` short-circuits the cached lookup — required for paths whose
+    points are rebuilt every frame (zigzag / wiggle), where caching on
+    ``id(pts)`` would be unsafe.
+    """
     if t1 <= t0:
         return
-    lens, total = _polyline_lengths(pts, closed)
+    lens, total = lengths if lengths is not None else _polyline_lengths(pts, closed)
     a = max(0.0, t0) * total
     b = min(1.0, t1) * total
     n_pts = len(pts) + (1 if closed else 0)
@@ -741,6 +953,27 @@ def _draw_trimmed_polyline(
                 )
 
 
+def _polyline_geometry(layer: PolylineLayer, layer_time: float) -> list[list[float]]:
+    """Apply the path operators (Zig Zag, then Wiggle Paths) to the points."""
+    pts: list[list[float]] = layer.points
+    if layer.zigzag is not None:
+        zz = layer.zigzag
+        pts = _vec.apply_zigzag(pts, layer.closed, zz.amplitude, zz.wavelength, zz.smooth)
+    if layer.wiggle_path is not None:
+        wp = layer.wiggle_path
+        pts = _vec.apply_wiggle(
+            pts,
+            layer.closed,
+            wp.amplitude,
+            wp.wavelength,
+            wp.speed,
+            wp.seed,
+            wp.detail,
+            layer_time,
+        )
+    return pts
+
+
 def _render_polyline_sprite(
     layer: PolylineLayer,
     layer_time: float,
@@ -754,6 +987,7 @@ def _render_polyline_sprite(
     """
     t_start = _sample_kfs(layer.trim_start_kfs, layer_time, layer.trim_start)
     t_end = _sample_kfs(layer.trim_end_kfs, layer_time, layer.trim_end)
+    t_offset = _sample_kfs(layer.trim_offset_kfs, layer_time, layer.trim_offset)
     t_start = max(0.0, min(1.0, t_start))
     t_end = max(0.0, min(1.0, t_end))
     if t_end < t_start:
@@ -770,7 +1004,10 @@ def _render_polyline_sprite(
     if t_end - t_start <= 1e-6:
         return img
     draw = ImageDraw.Draw(img)
-    pts = layer.points
+    dynamic = layer.zigzag is not None or layer.wiggle_path is not None
+    pts = _polyline_geometry(layer, layer_time) if dynamic else layer.points
+    lengths = _vec.cumulative_lengths(pts, layer.closed) if dynamic else None
+    total_len = lengths[1] if lengths is not None else _polyline_lengths(pts, layer.closed)[1]
     # Optional area fill (under the visible portion). Renders ONCE, ignoring
     # trim — fills under the full chart for simplicity. Render before stroke.
     if layer.fill and layer.fill_baseline_y is not None and t_end >= 0.999:
@@ -779,17 +1016,360 @@ def _render_polyline_sprite(
         poly.append((pts[0][0], float(layer.fill_baseline_y)))
         draw.polygon(poly, fill=_hex_to_rgba(layer.fill))
     color = _hex_to_rgba(layer.stroke)
-    _draw_trimmed_polyline(
-        draw,
-        pts,
-        layer.closed,
-        color,
-        layer.stroke_width,
-        t_start,
-        t_end,
-        layer.line_cap,
-    )
+    windows = _vec.trim_windows(t_start, t_end, t_offset)
+    if layer.dash:
+        d_off = _sample_kfs(layer.dash_offset_kfs, layer_time, layer.dash_offset)
+        windows = _vec.intersect_ranges(windows, _vec.dash_ranges(total_len, layer.dash, d_off))
+    for a, b in windows:
+        _draw_trimmed_polyline(
+            draw,
+            pts,
+            layer.closed,
+            color,
+            layer.stroke_width,
+            a,
+            b,
+            layer.line_cap,
+            lengths=lengths,
+        )
     return img
+
+
+# ── Per-layer effect stack (blur / warps / grade / wipes) ────────────────────
+
+
+def _fx_padding(fx: LayerFX, layer_time: float) -> int:
+    """Extra margin the effect stack needs so nothing clips at the sprite edge."""
+    pad = 0.0
+    pad += _sample_kfs(fx.blur_kfs, layer_time, fx.blur) * 2.0
+    pad += _sample_kfs(fx.chromatic_kfs, layer_time, fx.chromatic)
+    if fx.wave is not None:
+        pad += _sample_kfs(fx.wave.amplitude_kfs, layer_time, fx.wave.amplitude)
+    if fx.displacement is not None:
+        pad += max(abs(fx.displacement.amount_x), abs(fx.displacement.amount_y))
+    if fx.directional_blur is not None:
+        db = fx.directional_blur
+        pad += _sample_kfs(db.length_kfs, layer_time, db.length) * 0.5
+    if fx.radial_blur is not None:
+        rb = fx.radial_blur
+        pad += _sample_kfs(rb.amount_kfs, layer_time, rb.amount) * 0.5
+    if fx.turbulence is not None:
+        tb = fx.turbulence
+        pad += _sample_kfs(tb.amount_kfs, layer_time, tb.amount)
+    if fx.roughen_edges is not None:
+        re_ = fx.roughen_edges
+        pad += _sample_kfs(re_.amount_kfs, layer_time, re_.amount)
+    pad += abs(_sample_kfs(fx.optics_compensation_kfs, layer_time, fx.optics_compensation))
+    return int(math.ceil(pad)) + (2 if pad > 0 else 0)
+
+
+def _apply_fx_stack(
+    sprite: Image.Image,
+    fx: LayerFX,
+    layer_time: float,
+    abs_time: float,
+    *,
+    map_provider: Any = None,
+    include_reveal: bool = True,
+    frame_index: int = 0,
+) -> tuple[Image.Image, int]:
+    """Run the per-layer effect stack in sprite space.
+
+    Returns ``(image, pad)``; ``pad`` is the symmetric margin that was added
+    so blurs/warps don't clip, and the caller must compensate its anchor by it.
+    """
+    pad = _fx_padding(fx, layer_time)
+    img = sprite
+    if pad:
+        padded = Image.new("RGBA", (img.width + pad * 2, img.height + pad * 2), (0, 0, 0, 0))
+        padded.paste(img, (pad, pad))
+        img = padded
+
+    # ── Geometry ────────────────────────────────────────────────────────
+    if fx.corner_pin is not None:
+        img = _fx.apply_corner_pin(img, fx.corner_pin.corners)
+    optics = _sample_kfs(fx.optics_compensation_kfs, layer_time, fx.optics_compensation)
+    img = _fx.apply_optics_compensation(img, optics)
+    if fx.turbulence is not None:
+        tb = fx.turbulence
+        img = _fx.apply_turbulent_displace(
+            img,
+            _sample_kfs(tb.amount_kfs, layer_time, tb.amount),
+            tb.scale,
+            tb.complexity,
+            tb.seed,
+            tb.evolution_speed * layer_time,
+        )
+    if fx.displacement is not None and map_provider is not None:
+        map_img = map_provider(fx.displacement.source)
+        if map_img is not None:
+            k = _sample_kfs(fx.displacement.amount_kfs, layer_time, 1.0)
+            img = _fx.apply_displacement(
+                img,
+                map_img,
+                fx.displacement.amount_x * k,
+                fx.displacement.amount_y * k,
+            )
+    if fx.wave is not None:
+        w = fx.wave
+        img = _fx.apply_wave(
+            img,
+            _sample_kfs(w.amplitude_kfs, layer_time, w.amplitude),
+            w.wavelength,
+            w.speed,
+            w.direction,
+            layer_time,
+        )
+    if fx.bulge is not None:
+        b = fx.bulge
+        img = _fx.apply_bulge(
+            img,
+            (b.center[0], b.center[1]),
+            b.radius,
+            _sample_kfs(b.strength_kfs, layer_time, b.strength),
+        )
+    if fx.motion_tile is not None:
+        mt = fx.motion_tile
+        img = _fx.apply_motion_tile(
+            img,
+            mt.tile_width,
+            mt.tile_height,
+            _sample_kfs(mt.phase_kfs, layer_time, mt.phase),
+            mt.mirror,
+        )
+
+    # ── Blur & sharpen ──────────────────────────────────────────────────
+    img = _fx.apply_blur(img, _sample_kfs(fx.blur_kfs, layer_time, fx.blur))
+    if fx.directional_blur is not None:
+        db = fx.directional_blur
+        img = _fx.apply_directional_blur(
+            img, db.angle, _sample_kfs(db.length_kfs, layer_time, db.length)
+        )
+    if fx.radial_blur is not None:
+        rb = fx.radial_blur
+        img = _fx.apply_radial_blur(
+            img,
+            (rb.center[0], rb.center[1]),
+            _sample_kfs(rb.amount_kfs, layer_time, rb.amount),
+            rb.mode,
+        )
+    img = _fx.apply_sharpen(img, _sample_kfs(fx.sharpen_kfs, layer_time, fx.sharpen))
+
+    # ── Quantisation ────────────────────────────────────────────────────
+    img = _fx.apply_pixelate(img, _sample_kfs(fx.pixelate_kfs, layer_time, fx.pixelate))
+    if fx.posterize is not None:
+        img = _fx.apply_posterize(img, fx.posterize)
+    threshold = _sample_kfs(fx.threshold_kfs, layer_time, fx.threshold or 0.0)
+    if fx.threshold is not None or fx.threshold_kfs:
+        img = _fx.apply_threshold(img, threshold)
+
+    # ── Colour ──────────────────────────────────────────────────────────
+    if fx.levels is not None:
+        lv = fx.levels
+        img = _fx.apply_levels(
+            img,
+            in_black=_sample_kfs(lv.in_black_kfs, layer_time, lv.in_black),
+            in_white=_sample_kfs(lv.in_white_kfs, layer_time, lv.in_white),
+            gamma=_sample_kfs(lv.gamma_kfs, layer_time, lv.gamma),
+            out_black=lv.out_black,
+            out_white=lv.out_white,
+            channel=lv.channel,
+        )
+    if fx.curves is not None:
+        cv = fx.curves
+        per_channel = {
+            name: [(p[0], p[1]) for p in pts]
+            for name, pts in (("red", cv.red), ("green", cv.green), ("blue", cv.blue))
+            if pts
+        }
+        img = _fx.apply_curves(
+            img,
+            [(p[0], p[1]) for p in cv.master] if cv.master else None,
+            per_channel or None,
+        )
+    hue = _sample_kfs(fx.hue_rotate_kfs, layer_time, fx.hue_rotate)
+    hue += fx.hue_cycle_speed * abs_time
+    img = _fx.apply_color_grade(
+        img,
+        exposure=_sample_kfs(fx.exposure_kfs, layer_time, fx.exposure),
+        contrast=_sample_kfs(fx.contrast_kfs, layer_time, fx.contrast),
+        saturation=_sample_kfs(fx.saturation_kfs, layer_time, fx.saturation),
+        hue_rotate=hue,
+    )
+    img = _fx.apply_vibrance(img, _sample_kfs(fx.vibrance_kfs, layer_time, fx.vibrance))
+    if fx.tint is not None:
+        tn = fx.tint
+        img = _fx.apply_tint(
+            img,
+            _hex_to_rgba(tn.black_color)[:3],
+            _hex_to_rgba(tn.white_color)[:3],
+            _hex_to_rgba(tn.mid_color)[:3] if tn.mid_color else None,
+            _sample_kfs(tn.amount_kfs, layer_time, tn.amount),
+        )
+    img = _fx.apply_invert(img, _sample_kfs(fx.invert_kfs, layer_time, fx.invert))
+
+    # ── Stylise ─────────────────────────────────────────────────────────
+    img = _fx.apply_find_edges(img, _sample_kfs(fx.find_edges_kfs, layer_time, fx.find_edges))
+    if fx.grain is not None:
+        gr = fx.grain
+        img = _fx.apply_grain(
+            img,
+            _sample_kfs(gr.amount_kfs, layer_time, gr.amount),
+            gr.size,
+            gr.seed,
+            frame_index if gr.animated else 0,
+        )
+    img = _fx.apply_chromatic(img, _sample_kfs(fx.chromatic_kfs, layer_time, fx.chromatic))
+    if fx.roughen_edges is not None:
+        re_ = fx.roughen_edges
+        img = _fx.apply_roughen_edges(
+            img,
+            _sample_kfs(re_.amount_kfs, layer_time, re_.amount),
+            re_.scale,
+            re_.seed,
+            re_.evolution_speed * layer_time,
+        )
+
+    if include_reveal and fx.reveal is not None:
+        rv = fx.reveal
+        elapsed = layer_time - rv.start
+        u = 0.0 if elapsed <= 0 else min(1.0, elapsed / rv.duration)
+        progress = _fx.reveal_progress(rv.from_progress, rv.to_progress, _ease(u, rv.ease))
+        if rv.type == "gradient":
+            wipe_map = map_provider(rv.map_source) if map_provider else None
+            mask = (
+                _fx.gradient_wipe_mask(img.size, wipe_map, progress, rv.softness, rv.invert)
+                if wipe_map is not None
+                else None
+            )
+        else:
+            mask = _fx.build_reveal_mask(
+                img.size,
+                rv.type,
+                progress,
+                angle=rv.angle,
+                feather=rv.feather,
+                center=(rv.center[0], rv.center[1]),
+                iris_shape=rv.iris_shape,
+                bars=rv.bars,
+                block_size=rv.block_size,
+                seed=rv.seed,
+                invert=rv.invert,
+            )
+        if mask is not None:
+            img = _fx.multiply_alpha_mask(img, mask)
+    return img, pad
+
+
+def _apply_layer_style(
+    sprite: Image.Image,
+    style: LayerStyle,
+    layer_time: float,
+) -> tuple[Image.Image, int]:
+    """Stroke / inner shadow / gradient overlay, applied after the fx stack."""
+    img = sprite
+    pad = 0
+    if style.gradient_overlay is not None:
+        go = style.gradient_overlay
+        img = _fx.apply_gradient_overlay(
+            img,
+            _build_gradient(img.size, go.gradient, layer_time),
+            go.opacity,
+            go.blend,
+        )
+    if style.inner_shadow is not None:
+        ish = style.inner_shadow
+        img = _fx.apply_inner_shadow(
+            img,
+            _hex_to_rgba(ish.color)[:3],
+            ish.opacity,
+            ish.offset_x,
+            ish.offset_y,
+            ish.blur,
+        )
+    if style.stroke is not None:
+        st = style.stroke
+        img, stroke_pad = _fx.apply_outer_stroke(
+            img,
+            _hex_to_rgba(st.color)[:3],
+            _sample_kfs(st.width_kfs, layer_time, st.width),
+            st.opacity,
+        )
+        pad += stroke_pad
+    return img, pad
+
+
+def _render_glow_tile(
+    sp: Image.Image,
+    x: int,
+    y: int,
+    glow: Any,
+    layer_time: float,
+) -> tuple[Image.Image, int, int] | None:
+    """Build the glow halo tile for an already-transformed sprite."""
+    intensity = _sample_kfs(glow.intensity_kfs, layer_time, glow.intensity)
+    if intensity <= 1e-3:
+        return None
+    tile, pad = _fx.apply_glow(
+        sp,
+        _hex_to_rgba(glow.color)[:3],
+        glow.radius,
+        intensity,
+        glow.use_layer_color,
+    )
+    if pad == 0:
+        return None
+    return tile, x - pad, y - pad
+
+
+def _apply_adjustment(
+    canvas: Image.Image,
+    layer: AdjustmentLayer,
+    tr: Transform,
+    layer_time: float,
+    abs_time: float,
+    map_provider: Any = None,
+) -> Image.Image:
+    """Apply an adjustment layer's fx stack to everything already composited."""
+    graded = canvas
+    if layer.fx is not None:
+        graded, _pad = _apply_fx_stack(
+            canvas,
+            layer.fx,
+            layer_time,
+            abs_time,
+            map_provider=map_provider,
+            include_reveal=False,
+            frame_index=int(round(abs_time * 30.0)),
+        )
+    if layer.darken > 0.0:
+        dark = Image.new("RGBA", canvas.size, (0, 0, 0, 255))
+        graded = Image.blend(graded.convert("RGBA"), dark, layer.darken)
+    if graded.size != canvas.size:  # pragma: no cover - fx keeps the size
+        graded = graded.resize(canvas.size, Image.LANCZOS)
+
+    w, h = canvas.size
+    if layer.shape == "full":
+        region = Image.new("L", (w, h), 255)
+    else:
+        region = Image.new("L", (w, h), 0)
+        d = ImageDraw.Draw(region)
+        cx, cy = tr.position[0], tr.position[1]
+        bw, bh = layer.width * tr.scale / 2.0, layer.height * tr.scale / 2.0
+        box = [cx - bw, cy - bh, cx + bw, cy + bh]
+        if layer.shape == "ellipse":
+            d.ellipse(box, fill=255)
+        elif layer.corner_radius > 0:
+            d.rounded_rectangle(box, radius=int(layer.corner_radius), fill=255)
+        else:
+            d.rectangle(box, fill=255)
+        if layer.feather > 0:
+            region = region.filter(ImageFilter.GaussianBlur(layer.feather))
+    if layer.invert:
+        region = Image.eval(region, lambda v: 255 - v)
+    if tr.opacity < 0.999:
+        region = region.point(lambda v: int(v * max(0.0, min(1.0, tr.opacity))))
+    return Image.composite(graded.convert("RGBA"), canvas, region)
 
 
 def _apply_spotlight(
@@ -1010,6 +1590,9 @@ def _render_sprite(layer: Layer, base_dir: Path) -> Image.Image | None:
             return None
         sp = _render_text_sprite(layer)
     elif isinstance(layer, ShapeLayer):
+        if _shape_is_dynamic(layer):
+            # Animated geometry / gradient — rebuilt per-frame in _compose_frame.
+            return None
         sp = _render_shape_sprite(layer)
     elif isinstance(layer, ImageLayer):
         sp = _render_image_sprite(layer, base_dir)
@@ -1036,6 +1619,9 @@ def _render_sprite(layer: Layer, base_dir: Path) -> Image.Image | None:
             settle_ms=layer.settle_ms,
         )
     elif isinstance(layer, NullLayer):
+        return None
+    elif isinstance(layer, AdjustmentLayer):
+        # Adjustment layers mutate the canvas below, no overlay sprite.
         return None
     elif isinstance(layer, PrecompLayer):
         # PrecompLayer sprites are rendered per-frame inside _compose_frame.
@@ -1082,9 +1668,15 @@ def _layer_transform_is_static(layer: Layer) -> bool:
         return False
     if layer.time_remap is not None:
         return False
+    if layer.motion_path is not None or layer.flip is not None or layer.repeater is not None:
+        return False
+    if layer.fx is not None or layer.layer_style is not None:
+        return False
     # PrecompLayers, animated text, counters, polylines and particles all
     # produce dynamic sprites — their shadows can't be cached.
     if isinstance(layer, (PrecompLayer, ParticleEmitter, PolylineLayer)):
+        return False
+    if isinstance(layer, ShapeLayer) and _shape_is_dynamic(layer):
         return False
     if isinstance(layer, FractalNoiseLayer) and layer.flow_speed > 0.0:
         return False
@@ -1106,6 +1698,7 @@ def _compose_frame(
     duration: float,
     fps: float,
     matte_sources: set[str],
+    hidden_sources: set[str] | None = None,
     precomp_renders: dict[str, _PrecompRender] | None = None,
     particle_systems: dict[str, list[_Particle]] | None = None,
     camera_3d: Camera3D | None = None,
@@ -1117,6 +1710,7 @@ def _compose_frame(
     precomp_renders = precomp_renders or {}
     particle_systems = particle_systems or {}
     react_frames = react_frames or {}
+    hidden_sources = hidden_sources or set()
     cam_state = _eval_camera(camera_3d, t) if camera_3d is not None else None
     # First pass: resolve transforms (including parent chains) for ALL layers.
     transforms: dict[str, Transform] = {}
@@ -1128,12 +1722,9 @@ def _compose_frame(
         layer = by_id[layer_id]
         parent_t = resolve(layer.parent) if layer.parent else None
         layer_dur = layer.duration if layer.duration is not None else duration
-        layer_time = t - layer.start
-        if layer.time_remap is not None:
-            layer_time = _apply_time_remap(layer.time_remap, layer_time)
         tr = resolve_transform(
             layer,
-            layer_time,
+            _local_time(layer, t),
             abs_time=t,
             duration=layer_dur,
             fps=fps,
@@ -1166,99 +1757,53 @@ def _compose_frame(
     # reuse the matte source's transformed sprite without re-rendering.
     placed_cache: dict[str, tuple[Image.Image, int, int]] = {}
 
-    def place_sprite(layer: Layer) -> tuple[Image.Image, int, int] | None:
-        if layer.id in placed_cache:
-            return placed_cache[layer.id]
-        # Resolve the sprite — static for most layers, dynamic for precomps.
+    def _raw_sprite(layer: Layer, sub_t: float) -> Image.Image | None:
+        """Untransformed sprite for ``layer`` at absolute time ``sub_t``."""
+        local = _local_time(layer, sub_t)
         if isinstance(layer, PrecompLayer):
             pr = precomp_renders.get(layer.source)
             if pr is None:
                 return None
-            raw_local = t - layer.start
-            if layer.time_remap is not None:
-                raw_local = _apply_time_remap(layer.time_remap, raw_local)
-            t_local = raw_local + layer.time_offset
-            sprite = _render_precomp_frame(pr, t_local)
-            # Resize to the layer's display size if overridden.
+            sprite = _render_precomp_frame(pr, local + layer.time_offset)
             disp_w = int(layer.width) if layer.width else pr.width
             disp_h = int(layer.height) if layer.height else pr.height
             if (disp_w, disp_h) != sprite.size:
                 sprite = sprite.resize((disp_w, disp_h), Image.LANCZOS)
         elif isinstance(layer, TextLayer) and layer.animator is not None:
-            raw_local = t - layer.start
-            if layer.time_remap is not None:
-                raw_local = _apply_time_remap(layer.time_remap, raw_local)
-            sprite = _render_animated_text_sprite(layer, raw_local)
-            if layer.masks:
-                sprite = _apply_masks(sprite, layer.masks)
+            sprite = _render_animated_text_sprite(layer, local)
         elif isinstance(layer, TextLayer) and layer.counter is not None:
-            raw_local = t - layer.start
-            if layer.time_remap is not None:
-                raw_local = _apply_time_remap(layer.time_remap, raw_local)
-            sprite = _render_counter_text_sprite(layer, raw_local)
-            if layer.masks:
-                sprite = _apply_masks(sprite, layer.masks)
+            sprite = _render_counter_text_sprite(layer, local)
+        elif isinstance(layer, ShapeLayer) and _shape_is_dynamic(layer):
+            sprite = _render_shape_sprite(layer, local)
         elif isinstance(layer, FractalNoiseLayer) and layer.flow_speed > 0.0:
-            raw_local = t - layer.start
-            if layer.time_remap is not None:
-                raw_local = _apply_time_remap(layer.time_remap, raw_local)
-            sprite = _render_fractal_noise_sprite(layer, raw_local)
-            if layer.masks:
-                sprite = _apply_masks(sprite, layer.masks)
+            sprite = _render_fractal_noise_sprite(layer, local)
         elif isinstance(layer, ReactLayer) and layer.mode == "animated":
             frames = react_frames.get(layer.id)
             if not frames:
                 return None
-            raw_local = t - layer.start
-            if layer.time_remap is not None:
-                raw_local = _apply_time_remap(layer.time_remap, raw_local)
-            idx = max(0, min(len(frames) - 1, int(raw_local * layer.capture_fps)))
+            idx = max(0, min(len(frames) - 1, int(local * layer.capture_fps)))
             sprite = frames[idx]
-            if layer.masks:
-                sprite = _apply_masks(sprite, layer.masks)
         else:
-            sprite = sprites.get(layer.id)
-            if sprite is None:
-                return None
-        tr = transforms[layer.id]
-        if tr.opacity <= 0.001:
-            return None
-        if abs(tr.scale - 1.0) > 1e-3:
-            sw = max(1, int(sprite.width * tr.scale))
-            sh = max(1, int(sprite.height * tr.scale))
-            sp = sprite.resize((sw, sh), Image.LANCZOS)
-        else:
-            sp = sprite.copy()
-        if abs(tr.rotation_x) > 1e-3 or abs(tr.rotation_y) > 1e-3:
-            persp_distance = cam_state.focal if cam_state is not None else _DEFAULT_3D_PERSPECTIVE
-            sp = _apply_3d_tilt(sp, tr.rotation_x, tr.rotation_y, persp_distance)
-        if abs(tr.rotation) > 1e-3:
-            sp = sp.rotate(-tr.rotation, resample=Image.BICUBIC, expand=True)
-        if tr.opacity < 0.999:
-            alpha = sp.split()[-1].point(lambda a: int(a * tr.opacity))
-            sp.putalpha(alpha)
-        ax, ay = layer.transform.anchor
-        x = int(tr.position[0] - sp.width * ax)
-        y = int(tr.position[1] - sp.height * ay)
-        placed_cache[layer.id] = (sp, x, y)
-        return placed_cache[layer.id]
+            # Static sprites already went through _apply_masks at build time.
+            return sprites.get(layer.id)
+        return _apply_masks(sprite, layer.masks) if layer.masks else sprite
 
-    # ── Motion-blur helper: render `layer` at arbitrary output time ──────
+    def _map_provider(source_id: str) -> Image.Image | None:
+        src = by_id.get(source_id)
+        return None if src is None else _raw_sprite(src, t)
+
     def _resolve_transform_at(layer_id: str, sub_t: float) -> Transform:
-        l = by_id[layer_id]
-        parent_t = _resolve_transform_at(l.parent, sub_t) if l.parent else None
-        layer_dur = l.duration if l.duration is not None else duration
-        layer_time = sub_t - l.start
-        if l.time_remap is not None:
-            layer_time = _apply_time_remap(l.time_remap, layer_time)
+        target = by_id[layer_id]
+        parent_t = _resolve_transform_at(target.parent, sub_t) if target.parent else None
+        layer_dur = target.duration if target.duration is not None else duration
         tr = resolve_transform(
-            l,
-            layer_time,
+            target,
+            _local_time(target, sub_t),
             abs_time=sub_t,
             duration=layer_dur,
             fps=fps,
             parent_transform=parent_t,
-            compiled_exprs=compiled.get(l.id),
+            compiled_exprs=compiled.get(target.id),
             canvas_size=canvas_size,
         )
         if camera_3d is not None:
@@ -1266,61 +1811,68 @@ def _compose_frame(
             tr, _ = _project_transform(tr, sub_cam)
         return tr
 
-    def _render_layer_at(layer: Layer, sub_t: float) -> tuple[Image.Image, int, int] | None:
-        """Build the sprite tile (sp, x, y) for ``layer`` at ``sub_t`` — no
-        caching, parent chain re-resolved. Used by motion-blur sampling."""
-        if isinstance(layer, PrecompLayer):
-            pr = precomp_renders.get(layer.source)
-            if pr is None:
-                return None
-            raw_local = sub_t - layer.start
-            if layer.time_remap is not None:
-                raw_local = _apply_time_remap(layer.time_remap, raw_local)
-            t_local = raw_local + layer.time_offset
-            sprite = _render_precomp_frame(pr, t_local)
-            disp_w = int(layer.width) if layer.width else pr.width
-            disp_h = int(layer.height) if layer.height else pr.height
-            if (disp_w, disp_h) != sprite.size:
-                sprite = sprite.resize((disp_w, disp_h), Image.LANCZOS)
-        elif isinstance(layer, TextLayer) and layer.animator is not None:
-            raw_local = sub_t - layer.start
-            if layer.time_remap is not None:
-                raw_local = _apply_time_remap(layer.time_remap, raw_local)
-            sprite = _render_animated_text_sprite(layer, raw_local)
-            if layer.masks:
-                sprite = _apply_masks(sprite, layer.masks)
-        elif isinstance(layer, TextLayer) and layer.counter is not None:
-            raw_local = sub_t - layer.start
-            if layer.time_remap is not None:
-                raw_local = _apply_time_remap(layer.time_remap, raw_local)
-            sprite = _render_counter_text_sprite(layer, raw_local)
-            if layer.masks:
-                sprite = _apply_masks(sprite, layer.masks)
-        elif isinstance(layer, FractalNoiseLayer) and layer.flow_speed > 0.0:
-            raw_local = sub_t - layer.start
-            if layer.time_remap is not None:
-                raw_local = _apply_time_remap(layer.time_remap, raw_local)
-            sprite = _render_fractal_noise_sprite(layer, raw_local)
-            if layer.masks:
-                sprite = _apply_masks(sprite, layer.masks)
-        elif isinstance(layer, ReactLayer) and layer.mode == "animated":
-            frames = react_frames.get(layer.id)
-            if not frames:
-                return None
-            raw_local = sub_t - layer.start
-            if layer.time_remap is not None:
-                raw_local = _apply_time_remap(layer.time_remap, raw_local)
-            idx = max(0, min(len(frames) - 1, int(raw_local * layer.capture_fps)))
-            sprite = frames[idx]
-            if layer.masks:
-                sprite = _apply_masks(sprite, layer.masks)
-        else:
-            sprite = sprites.get(layer.id)
-            if sprite is None:
-                return None
+    def _dof_radius(tr: Transform, sub_t: float) -> float:
+        """Defocus radius from the layer's distance to the camera focal plane."""
+        if camera_3d is None or camera_3d.depth_of_field is None:
+            return 0.0
+        dof = camera_3d.depth_of_field
+        focus = _sample_kfs(dof.focus_z_kfs, sub_t, dof.focus_z)
+        return min(dof.max_blur, abs(tr.position_z - focus) / 100.0 * dof.aperture)
+
+    def _render_layer_at(
+        layer: Layer,
+        sub_t: float,
+        post_transform: Any = None,
+    ) -> tuple[Image.Image, int, int] | None:
+        """Build the sprite tile ``(sp, x, y)`` for ``layer`` at ``sub_t`` — no
+        caching, parent chain re-resolved. Shared by the normal draw path,
+        motion blur, echo trails and the repeater (which rewrites the resolved
+        Transform of each copy through ``post_transform``)."""
+        source = layer
+        if layer.flip is not None and layer.flip.back:
+            _, shows_back = _flip_state(layer, _local_time(layer, sub_t))
+            if shows_back:
+                source = by_id.get(layer.flip.back, layer)
+        sprite = _raw_sprite(source, sub_t)
+        if sprite is None:
+            return None
         tr = _resolve_transform_at(layer.id, sub_t)
+        if post_transform is not None:
+            tr = post_transform(tr)
         if tr.opacity <= 0.001:
             return None
+        base_w, base_h = sprite.size
+        pad = 0
+        if layer.fx is not None:
+            sprite, pad = _apply_fx_stack(
+                sprite,
+                layer.fx,
+                _local_time(layer, sub_t),
+                sub_t,
+                map_provider=_map_provider,
+                frame_index=int(round(sub_t * fps)),
+            )
+        if layer.layer_style is not None:
+            sprite, style_pad = _apply_layer_style(
+                sprite, layer.layer_style, _local_time(layer, sub_t)
+            )
+            pad += style_pad
+        dof_r = _dof_radius(tr, sub_t)
+        if dof_r > 0.3:
+            extra = int(math.ceil(dof_r * 2))
+            grown = Image.new(
+                "RGBA",
+                (sprite.width + extra * 2, sprite.height + extra * 2),
+                (0, 0, 0, 0),
+            )
+            grown.paste(sprite, (extra, extra))
+            sprite = grown.filter(ImageFilter.GaussianBlur(dof_r))
+            pad += extra
+        ax, ay = layer.transform.anchor
+        if pad:
+            # Keep the anchor pinned to the same content pixel after padding.
+            ax = (ax * base_w + pad) / max(base_w + 2 * pad, 1)
+            ay = (ay * base_h + pad) / max(base_h + 2 * pad, 1)
         if abs(tr.scale - 1.0) > 1e-3:
             sw = max(1, int(sprite.width * tr.scale))
             sh = max(1, int(sprite.height * tr.scale))
@@ -1339,10 +1891,47 @@ def _compose_frame(
         if tr.opacity < 0.999:
             alpha = sp.split()[-1].point(lambda a: int(a * tr.opacity))
             sp.putalpha(alpha)
-        ax, ay = layer.transform.anchor
         x = int(tr.position[0] - sp.width * ax)
         y = int(tr.position[1] - sp.height * ay)
         return sp, x, y
+
+    def place_sprite(layer: Layer) -> tuple[Image.Image, int, int] | None:
+        if layer.id in placed_cache:
+            return placed_cache[layer.id]
+        placed = _render_layer_at(layer, t)
+        if placed is None:
+            return None
+        placed_cache[layer.id] = placed
+        return placed
+
+    def _repeater_tiles(layer: Layer, rep: Repeater) -> list[tuple[Image.Image, int, int]]:
+        """Render the repeater's copies, compounding the transform delta."""
+        tiles: list[tuple[Image.Image, int, int]] = []
+        order = range(rep.copies)
+        if rep.order == "backward":
+            order = reversed(order)
+        for k in order:
+
+            def _mod(tr: Transform, k: int = k) -> Transform:
+                out = tr.model_copy()
+                px = tr.position[0] + rep.offset_position[0] * k
+                py = tr.position[1] + rep.offset_position[1] * k
+                if abs(rep.radial) > 1e-6 or rep.radius > 0.0:
+                    cx, cy = rep.center or (tr.position[0], tr.position[1] - rep.radius)
+                    angle = math.radians(rep.radial * k)
+                    vx, vy = px - cx, py - cy
+                    px = cx + vx * math.cos(angle) - vy * math.sin(angle)
+                    py = cy + vx * math.sin(angle) + vy * math.cos(angle)
+                out.position = [px, py]
+                out.rotation = tr.rotation + rep.offset_rotation * k + rep.radial * k
+                out.scale = max(1e-3, tr.scale * (rep.offset_scale**k))
+                out.opacity = tr.opacity * (rep.offset_opacity**k)
+                return out
+
+            placed = _render_layer_at(layer, t - rep.offset_time * k, post_transform=_mod)
+            if placed is not None:
+                tiles.append(placed)
+        return tiles
 
     def _render_motion_blurred(layer: Layer, mb: MotionBlur) -> Image.Image | None:
         """Average N sub-samples across the shutter window → canvas-sized RGBA."""
@@ -1374,6 +1963,19 @@ def _compose_frame(
             # Source used as matte for another layer → don't render visually.
             place_sprite(layer)  # still cache it for matte usage
             continue
+        if layer.id in hidden_sources:
+            # Back face of a card flip / displacement map → never drawn alone.
+            continue
+        if isinstance(layer, AdjustmentLayer):
+            canvas = _apply_adjustment(
+                canvas,
+                layer,
+                transforms[layer.id],
+                _local_time(layer, t),
+                t,
+                map_provider=_map_provider,
+            )
+            continue
         if isinstance(layer, SpotlightLayer):
             tr = transforms[layer.id]
             canvas = _apply_spotlight(canvas, layer, tr)
@@ -1382,10 +1984,26 @@ def _compose_frame(
             tr = transforms[layer.id]
             if tr.opacity <= 0.001:
                 continue
-            raw_local = t - layer.start
-            if layer.time_remap is not None:
-                raw_local = _apply_time_remap(layer.time_remap, raw_local)
-            poly_img = _render_polyline_sprite(layer, raw_local, canvas.size)
+            poly_img = _render_polyline_sprite(layer, _local_time(layer, t), canvas.size)
+            if layer.fx is not None:
+                poly_img, _pad = _apply_fx_stack(
+                    poly_img,
+                    layer.fx,
+                    _local_time(layer, t),
+                    t,
+                    map_provider=_map_provider,
+                    frame_index=int(round(t * fps)),
+                )
+            if layer.layer_style is not None:
+                poly_img, _pad = _apply_layer_style(
+                    poly_img, layer.layer_style, _local_time(layer, t)
+                )
+            if poly_img.size != canvas.size:
+                # The polyline tile is canvas-aligned: crop the fx padding back
+                # off instead of shifting the whole overlay.
+                dx = (poly_img.width - canvas.size[0]) // 2
+                dy = (poly_img.height - canvas.size[1]) // 2
+                poly_img = poly_img.crop((dx, dy, dx + canvas.size[0], dy + canvas.size[1]))
             if tr.opacity < 0.999:
                 alpha = poly_img.split()[-1].point(
                     lambda v: int(v * max(0.0, min(1.0, tr.opacity)))
@@ -1399,6 +2017,10 @@ def _compose_frame(
                     layer.drop_shadow,
                 )
                 _blend(canvas, shadow_tile, sx, sy, "normal")
+            if layer.fx is not None and layer.fx.glow is not None:
+                halo = _render_glow_tile(poly_img, 0, 0, layer.fx.glow, _local_time(layer, t))
+                if halo is not None:
+                    _blend(canvas, halo[0], halo[1], halo[2], "screen")
             _blend(canvas, poly_img, 0, 0, layer.blend_mode)
             continue
         if isinstance(layer, ParticleEmitter):
@@ -1408,14 +2030,11 @@ def _compose_frame(
             # Emitter origin = resolved transform position (parenting works).
             tr = transforms[layer.id]
             origin = (float(tr.position[0]), float(tr.position[1]))
-            layer_t = t - layer.start
-            if layer.time_remap is not None:
-                layer_t = _apply_time_remap(layer.time_remap, layer_t)
             particles_img = _render_particles_frame(
                 layer,
                 parts,
                 origin,
-                layer_t,
+                _local_time(layer, t),
                 canvas.size,
             )
             if tr.opacity < 0.999:
@@ -1437,6 +2056,33 @@ def _compose_frame(
                     )
                     _blend(canvas, shadow_tile, sx, sy, "normal")
                 _blend(canvas, blurred, 0, 0, layer.blend_mode)
+            continue
+        if layer.fx is not None and layer.fx.echo is not None:
+            # Ghost trails: older samples first, so the newest sits on top.
+            ec = layer.fx.echo
+            for k in range(ec.count, 0, -1):
+                ghost = _render_layer_at(layer, t - ec.delay * k)
+                if ghost is None:
+                    continue
+                gsp, gx, gy = ghost
+                fade = ec.decay**k
+                gsp = gsp.copy()
+                gsp.putalpha(gsp.split()[-1].point(lambda a, f=fade: int(a * f)))
+                if abs(ec.scale_decay - 1.0) > 1e-3:
+                    factor = ec.scale_decay**k
+                    nw = max(1, int(gsp.width * factor))
+                    nh = max(1, int(gsp.height * factor))
+                    gx += (gsp.width - nw) // 2
+                    gy += (gsp.height - nh) // 2
+                    gsp = gsp.resize((nw, nh), Image.LANCZOS)
+                _blend(canvas, gsp, gx, gy, layer.blend_mode)
+        if layer.repeater is not None:
+            for rsp, rx, ry in _repeater_tiles(layer, layer.repeater):
+                if layer.fx is not None and layer.fx.glow is not None:
+                    halo = _render_glow_tile(rsp, rx, ry, layer.fx.glow, _local_time(layer, t))
+                    if halo is not None:
+                        _blend(canvas, halo[0], halo[1], halo[2], "screen")
+                _blend(canvas, rsp, rx, ry, layer.blend_mode)
             continue
         placed = place_sprite(layer)
         if placed is None:
@@ -1465,6 +2111,10 @@ def _compose_frame(
                 if cache_key is not None:
                     shadow_cache[cache_key] = (shadow_tile, sx, sy)
             _blend(canvas, shadow_tile, sx, sy, "normal")
+        if layer.fx is not None and layer.fx.glow is not None:
+            halo = _render_glow_tile(sp, x, y, layer.fx.glow, _local_time(layer, t))
+            if halo is not None:
+                _blend(canvas, halo[0], halo[1], halo[2], "screen")
         _blend(canvas, sp, x, y, layer.blend_mode)
     return canvas
 
@@ -1531,6 +2181,7 @@ class _PrecompRender:
         "compiled",
         "by_id",
         "matte_sources",
+        "hidden_sources",
         "frame_cache",
         "particle_systems",
         "_global_renders",
@@ -1561,6 +2212,14 @@ class _PrecompRender:
         self.matte_sources: set[str] = {
             layer.track_matte.source for layer in self.layers if layer.track_matte is not None
         }
+        self.hidden_sources: set[str] = set()
+        for layer in self.layers:
+            if layer.flip is not None and layer.flip.back:
+                self.hidden_sources.add(layer.flip.back)
+            if layer.fx is not None and layer.fx.displacement is not None:
+                self.hidden_sources.add(layer.fx.displacement.source)
+            if layer.fx is not None and layer.fx.reveal is not None and layer.fx.reveal.map_source:
+                self.hidden_sources.add(layer.fx.reveal.map_source)
         # Cache rendered RGBA frames keyed by the precomp's quantised frame
         # index so neighbouring parent-frame samples hit the same precomp frame.
         self.frame_cache: dict[int, Image.Image] = {}
@@ -1617,6 +2276,7 @@ def _render_precomp_frame(pr: _PrecompRender, t_local: float) -> Image.Image:
         duration=pr.duration,
         fps=float(pr.fps),
         matte_sources=pr.matte_sources,
+        hidden_sources=pr.hidden_sources,
         precomp_renders=pr._global_renders,
         particle_systems=pr.particle_systems,
     )
@@ -1883,6 +2543,16 @@ def composite_timeline(
     matte_sources = {
         layer.track_matte.source for layer in timeline.layers if layer.track_matte is not None
     }
+    # Layers that only exist to feed another one (card-flip back face,
+    # displacement map) are never drawn on their own.
+    hidden_sources: set[str] = set()
+    for layer in timeline.layers:
+        if layer.flip is not None and layer.flip.back:
+            hidden_sources.add(layer.flip.back)
+        if layer.fx is not None and layer.fx.displacement is not None:
+            hidden_sources.add(layer.fx.displacement.source)
+        if layer.fx is not None and layer.fx.reveal is not None and layer.fx.reveal.map_source:
+            hidden_sources.add(layer.fx.reveal.map_source)
     precomp_renders = _build_precomp_renders(timeline.precomps, base_dir)
 
     info = _probe_video(input_video)
@@ -1998,6 +2668,7 @@ def composite_timeline(
                 duration=duration,
                 fps=src_fps,
                 matte_sources=matte_sources,
+                hidden_sources=hidden_sources,
                 precomp_renders=precomp_renders,
                 particle_systems=particle_systems,
                 camera_3d=timeline.camera_3d,

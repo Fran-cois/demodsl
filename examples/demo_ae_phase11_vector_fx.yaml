@@ -1,0 +1,318 @@
+# Phase 11 — Vector shapes, layer FX and motion-design controllers
+# ---------------------------------------------------------------
+# Everything added on top of the Phase 1-10 timeline: Trim Paths, Repeater,
+# parametric/bezier shapes, animated gradients & dashes, wipes, blur/glow,
+# adjustment layers, physics easings, camera presets + depth of field, beat-
+# synced markers, data-driven lower thirds, and the Stagger controller.
+#
+# Reminder: a `timeline:` block only reaches the video when the config also has
+# the `composite_timeline` pipeline stage below.
+
+metadata:
+  title: "AE Phase 11 — Vector, FX & controllers"
+  description: "Trim paths, repeater, wipes, glow, adjustment layer, stagger"
+  version: "1.0"
+
+scenarios:
+  - name: "phase11"
+    url: "https://fran-cois.github.io/demodsl/"
+    browser: "chrome"
+    viewport: { width: 1920, height: 1080 }
+
+    steps:
+      - action: navigate
+        url: "https://fran-cois.github.io/demodsl/"
+        wait: 3.0
+      - action: scroll
+        direction: down
+        pixels: 500
+        wait: 4.0
+      - action: scroll
+        direction: down
+        pixels: 500
+        wait: 4.0
+      - action: scroll
+        direction: up
+        pixels: 1000
+        wait: 4.0
+
+    timeline:
+      fps: 30
+
+      beat_sync:
+        # `bpm` builds the grid arithmetically, so `demodsl validate` needs no
+        # audio file. Drop it and set `source: assets/track.mp3` instead to let
+        # DemoDSL detect the tempo and the downbeat from the music itself.
+        bpm: 120
+        offset: 0.0
+
+      camera_3d:
+        # One line instead of hand-keyframing the camera. Also try `orbit`,
+        # `dolly`, `pull_out` or `vertigo` (dolly-zoom).
+        move: push_in
+        move_start: 0.0
+        move_duration: 15.0
+        move_amount: 220
+        depth_of_field:
+          focus_z: 0
+          aperture: 2.0
+          max_blur: 14
+
+      lower_thirds:
+        # ── Broadcast lower third — card + accent + title + subtitle + rule ──
+        # Everything (in/out, the rule drawing itself in) comes for free; the
+        # copy can be bound to a JSON file via `title_binding`/`subtitle_binding`.
+        - id: intro_lt
+          title: "DemoDSL"
+          subtitle: "Motion design generated from one YAML file"
+          start: "@beat[4]"          # lands exactly on the 5th beat
+          duration: 5.0
+          position: [140, 880]
+          accent: "#22D3EE"
+
+        # ── Callout — same preset, pinned to a point of interest ──────────
+        - id: kpi_callout
+          title: "3× faster"
+          style: callout
+          point: [1640, 240]
+          position: [1080, 560]
+          width: 560
+          start: "@beat[16]"
+          duration: 4.0
+          accent: "#F472B6"
+
+      staggers:
+        # ── Data-driven cascade: one template × N items, on a grid ─────────
+        # Six cards fly up and fade in, 0.12 s apart, with an automatic
+        # elastic settle on arrival (`bounce` easing + follow_through).
+        - template:
+            id: feature_card
+            type: text
+            content: "•"
+            font_size: 40
+            color: "#E5E7EB"
+            start: 1.0
+            duration: 5.0
+            transform:
+              position: [420, 300]
+            animators:
+              - property: opacity
+                keyframes:
+                  - { t: 0.0, v: 0.0 }
+                  - { t: 0.45, v: 1.0 }
+                  - { t: 4.4, v: 1.0 }
+                  - { t: 5.0, v: 0.0 }
+              - property: position_y
+                follow_through: { amplitude: 0.2, frequency: 3.0, decay: 5.0 }
+                keyframes:
+                  - { t: 0.0, v: 360 }
+                  - { t: 0.5, v: 300, ease: ease-out }
+          items:
+            - { content: "Instant setup" }
+            - { content: "SOC 2 ready" }
+            - { content: "99.99 % uptime" }
+            - { content: "Zero config" }
+            - { content: "Live previews" }
+            - { content: "One YAML file", color: "#A5B4FC" }
+          delay: 0.12
+          columns: 3
+          spacing: [540, 130]
+
+      layers:
+        # ── 1) Trim Paths — the classic logo "draw-on" ────────────────────
+        - id: underline
+          type: polyline
+          points: [[380, 470], [1540, 470]]
+          stroke: "#22D3EE"
+          stroke_width: 8
+          start: 1.4
+          duration: 5.0
+          trim_end_kfs:
+            - { t: 0.0, v: 0.0, ease: ease-out }
+            - { t: 1.0, v: 1.0 }
+          fx:
+            glow: { color: "#22D3EE", radius: 22, intensity: 1.4 }
+
+        # ── 2) Dash offset — the marching data-flow connector ─────────────
+        - id: flow
+          type: polyline
+          points: [[300, 760], [700, 620], [1100, 760], [1620, 600]]
+          stroke: "#A78BFA"
+          stroke_width: 6
+          line_cap: butt
+          dash: [26, 18]
+          start: 2.0
+          duration: 5.0
+          dash_offset_kfs:
+            - { t: 0.0, v: 0.0, ease: linear }
+            - { t: 5.0, v: 440.0 }
+
+        # ── 3) Wiggle Paths — a hand-drawn, living underline ──────────────
+        - id: sketch
+          type: polyline
+          points: [[420, 900], [1500, 900]]
+          stroke: "#FBBF24"
+          stroke_width: 5
+          start: 3.0
+          duration: 4.0
+          wiggle_path: { amplitude: 7, wavelength: 140, speed: 0.4, seed: 11 }
+
+        # ── 4) Repeater — a radial fan from a single blade ────────────────
+        - id: fan
+          type: shape
+          shape: rectangle
+          width: 12
+          height: 90
+          fill: "#F472B6"
+          corner_radius: 6
+          start: "@beat[14]"
+          duration: 4.0
+          transform:
+            position: [1650, 250]
+          animators:
+            - property: rotation
+              loop: { mode: cycle }        # spins forever, no extra keyframes
+              keyframes:
+                - { t: 0.0, v: 0.0, ease: linear }
+                - { t: 2.0, v: 180.0 }
+          repeater:
+            copies: 12
+            radial: 30
+            center: [1650, 340]
+            offset_opacity: 0.94
+
+        # ── 5) Parametric star + bezier check-mark ────────────────────────
+        - id: rating
+          type: shape
+          shape: star
+          sides: 5
+          width: 120
+          height: 120
+          fill: "#FACC15"
+          start: 7.4
+          duration: 3.5
+          transform:
+            position: [300, 250]
+          inner_radius_kfs:
+            - { t: 0.0, v: 0.25 }
+            - { t: 0.8, v: 0.45, ease: spring }
+
+        - id: check
+          type: shape
+          shape: path
+          path: "M 10 52 L 38 80 L 92 12 L 78 0 L 38 54 L 22 38 Z"
+          width: 120
+          height: 120
+          fill: "#4ADE80"
+          start: 7.8
+          duration: 3.5
+          transform:
+            position: [470, 250]
+          layer_style:
+            stroke: { color: "#052E16", width: 4 }
+          fx:
+            # Iris wipe centred on the shape — reads as a "validated" pop.
+            reveal: { type: iris, duration: 0.6, feather: 4 }
+
+        # ── 6) Gradient card revealed by a linear wipe ────────────────────
+        - id: gradient_card
+          type: shape
+          shape: rectangle
+          width: 620
+          height: 200
+          corner_radius: 24
+          stroke: "#FFFFFF33"
+          stroke_width: 2
+          start: 11.0
+          duration: 4.5
+          transform:
+            position: [960, 300]
+          gradient:
+            type: linear
+            stops:
+              - { at: 0.0, color: "#6366F1" }
+              - { at: 0.55, color: "#EC4899" }
+              - { at: 1.0, color: "#F59E0B" }
+            angle_kfs:
+              - { t: 0.0, v: 0.0, ease: linear }
+              - { t: 4.5, v: 180.0 }
+          fx:
+            reveal: { type: linear, angle: 0, duration: 0.7, feather: 20 }
+            blur_kfs:
+              - { t: 0.0, v: 14.0, ease: ease-out }
+              - { t: 0.8, v: 0.0 }
+            turbulence: { amount: 6, scale: 120, evolution_speed: 0.3 }
+
+        # ── 7) Card flip — front/back preset, no manual keyframes ─────────
+        - id: badge_back
+          type: shape
+          shape: rectangle
+          width: 260
+          height: 150
+          corner_radius: 18
+          fill: "#0F172A"
+          stroke: "#22D3EE"
+          stroke_width: 3
+          start: 11.5
+          duration: 4.0
+          transform:
+            position: [400, 700]
+
+        - id: badge_front
+          type: shape
+          shape: rectangle
+          width: 260
+          height: 150
+          corner_radius: 18
+          fill: "#6366F1"
+          start: 11.5
+          duration: 4.0
+          transform:
+            position: [400, 700]
+          flip: { at: 0.8, duration: 1.0, axis: y, back: badge_back }
+
+        # ── 8) Motion path + auto-orient ──────────────────────────────────
+        - id: pointer
+          type: shape
+          shape: path
+          path: "M 0 20 L 58 20 L 78 0 L 92 20 L 58 42 L 0 42 Z"
+          width: 92
+          height: 42
+          fill: "#FDE68A"
+          start: 12.0
+          duration: 4.0
+          motion_path:
+            path: "M 900 900 C 1150 600, 1450 1000, 1700 720"
+            duration: 3.0
+            ease: ease-in-out
+            auto_orient: true
+          fx:
+            echo: { count: 5, delay: 0.05, decay: 0.55 }
+
+        # ── 9) Adjustment layer — one global grade + vignette ─────────────
+        # Invisible on its own: it re-grades everything composited below it,
+        # including the captured browser frame. Keep it LAST.
+        - id: grade
+          type: adjustment
+          shape: ellipse
+          width: 2100
+          height: 1250
+          feather: 180
+          invert: true
+          darken: 0.45
+          start: 0.0
+          duration: 60.0
+          fx:
+            saturation: 1.12
+            contrast: 1.06
+            vibrance: 0.35
+            levels: { in_black: 0.02, in_white: 0.98, gamma: 1.04 }
+            curves:
+              master: [[0, 0.02], [0.28, 0.24], [0.75, 0.82], [1, 1]]
+            grain: { amount: 0.035, size: 1.6 }
+            exposure_kfs:
+              - { t: 0.0, v: 0.9, ease: ease-out }
+              - { t: 0.6, v: 0.0 }
+
+pipeline:
+  - composite_timeline: {}

@@ -55,6 +55,17 @@ class TestCursorOverlayInject:
         js = mock_eval.call_args.args[0]
         assert "background:url(" in js
 
+    def test_inject_magic_style(self) -> None:
+        overlay = CursorOverlay({"style": "magic"})
+        mock_eval = MagicMock()
+        overlay.inject(mock_eval)
+        js = mock_eval.call_args.args[0]
+        assert "el.dataset.style = 'magic'" in js
+        assert "__demodsl_magic_trail" in js
+        assert "__demodsl_magic_burst" in js
+        assert "__demodsl_magic_ring" in js
+        assert overlay.color == "#2563eb"
+
     def test_inject_ripple_click_effect(self) -> None:
         overlay = CursorOverlay({"click_effect": "ripple"})
         mock_eval = MagicMock()
@@ -93,7 +104,8 @@ class TestCursorOverlayMoveTo:
         assert mock_eval.call_count == 2
         assert "typeof window.__demodsl_cursor_move" in mock_eval.call_args_list[0].args[0]
         assert "window.__demodsl_cursor_move(100.0, 200.0)" in mock_eval.call_args.args[0]
-        mock_time.sleep.assert_called_once_with(0.35)
+        assert "window.__demodsl_cursor_wait()" in mock_eval.call_args.args[0]
+        mock_time.sleep.assert_not_called()
 
     def test_move_to_not_visible_noop(self) -> None:
         overlay = CursorOverlay({"visible": False})

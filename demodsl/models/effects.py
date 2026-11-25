@@ -274,7 +274,7 @@ EFFECT_VALID_PARAMS: dict[str, set[str]] = {
     "split_screen": {"color", "direction", "text"},
     "directional_blur": {"intensity", "direction"},
     # Focus/narration effects
-    "notification_toast": {"color", "position", "style"},
+    "notification_toast": {"color", "position", "style", "notifications"},
     "dashboard_timelapse": {"color", "speed"},
     # Interaction / Data-Viz / Transition / Post-prod effects
     "click_ripple": {"color", "intensity"},
